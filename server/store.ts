@@ -70,6 +70,7 @@ export const setup = () => {
     google: configured && !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET,
     ai: !!process.env.OPENAI_API_KEY,
     photo: configured && origin.startsWith("https://"),
+    cloudRender: true,
   }
 }
 function key() {

@@ -1,8 +1,12 @@
 node_modules/
 .next/
+out/
+.wrangler/
+.wrangler-config/
 *.tsbuildinfo
 *.log
 .env*
+.dev.vars*
 .test-output/
 .dayframe/
 !.env.example

@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import { useEffect, useRef, useState } from "react"
 import {
@@ -21,6 +21,8 @@ import {
   X,
 } from "lucide-react"
 import { formats, Plan, platforms, Project, sample, total, validVideo } from "../lib/project"
+import { canRenderInBrowser, renderProjectToMp4 } from "../lib/browser-render"
+import { isBrowserDeskMode } from "../lib/browser-desk"
 import { Picture, Studio, timestamp } from "./studio"
 
 import { menu, Tab, useDesk, Accounts, Dashboard, Library, Queue } from "./social"
@@ -208,7 +210,7 @@ export default function Home() {
   const [asset, chooseAsset] = useState<string>()
   const [job, chooseJob] = useState("")
   const [sound, setSound] = useState<Sound>("Silent")
-  const { data, run, busy, message, notice, refresh } = useDesk()
+  const { data, run, busy, message, notice, refresh, renderJob, renderingId } = useDesk()
   const current = data?.jobs.find((j) => j.id === job)
   const alerts = data?.jobs.filter((j) => j.state === "Review" || j.state === "Attention").length ?? 0
   function go(next: Tab) {
@@ -230,6 +232,7 @@ export default function Home() {
   const [draft, setDraft] = useState<Plan>(blankPlan)
   const [target, setTarget] = useState(sample.id)
   const [exporting, setExporting] = useState(false)
+  const [exportProgress, setExportProgress] = useState(0)
   const [error, setError] = useState("")
   const project = projects.find((p) => p.id === active) ?? projects[0]
   const close = () => setModal(null)
@@ -289,21 +292,32 @@ export default function Home() {
   }
   async function download() {
     setExporting(true)
+    setExportProgress(0)
     setError("")
     try {
-      const response = await fetch("/api/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ratio: project.ratio, scenes: project.scenes, sound }),
-      })
-      if (!response.ok)
-        throw Error(
-          response.status === 409 || response.status === 422
-            ? await response.text()
-            : "Export failed. Check the local server and FFmpeg installation.",
+      let blob: Blob
+      if (!data?.setup.cloudRender && canRenderInBrowser()) {
+        blob = await renderProjectToMp4(
+          { ratio: project.ratio, scenes: project.scenes },
+          sound,
+          (pct) => setExportProgress(pct),
         )
+      } else {
+        const response = await fetch("/api/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ratio: project.ratio, scenes: project.scenes, sound }),
+        })
+        if (!response.ok)
+          throw Error(
+            response.status === 409 || response.status === 422
+              ? await response.text()
+              : "Export failed. Check the local server and FFmpeg installation.",
+          )
+        blob = await response.blob()
+      }
       const link = document.createElement("a")
-      link.href = URL.createObjectURL(await response.blob())
+      link.href = URL.createObjectURL(blob)
       link.download = project.title.replace(/[^\p{L}\p{N} _-]/gu, "_") + ".mp4"
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 30000)
@@ -312,6 +326,7 @@ export default function Home() {
       setError(e instanceof Error ? e.message : "Could not export video.")
     } finally {
       setExporting(false)
+      setExportProgress(0)
     }
   }
   return (
@@ -371,11 +386,13 @@ export default function Home() {
           <span>
             My workspace
             <small>
-              {!data
-                ? "Connecting…"
-                : Date.now() - data.heartbeat < 90000
-                  ? "Scheduler online"
-                  : "Check scheduler"}
+              {isBrowserDeskMode()
+                ? "Browser mode"
+                : !data
+                  ? "Connecting…"
+                  : Date.now() - data.heartbeat < 90000
+                    ? "Scheduler online"
+                    : "Check scheduler"}
             </small>
           </span>
         </button>
@@ -502,6 +519,7 @@ export default function Home() {
             asset={asset}
             data={data}
             run={run}
+            refresh={refresh}
             busy={busy}
             go={go}
           />
@@ -524,6 +542,9 @@ export default function Home() {
           <Details
             key={current.id}
             j={current}
+            cloudRender={data?.setup.cloudRender ?? false}
+            rendering={renderingId === current.id}
+            renderJob={renderJob}
             run={run}
             go={go}
             busy={busy}
@@ -784,8 +805,9 @@ export default function Home() {
             this browser on this device. Clearing site data removes your work.
           </p>
           <p>
-            Media, connections and the queue are on this server. Keep it running for scheduled posts. The
-            calendar uses India Standard Time.
+            {isBrowserDeskMode()
+              ? "This Cloudflare Pages deployment uses browser-local storage (no D1 database or R2 bucket). Projects, media, and rehearsals stay on this device. The calendar uses India Standard Time."
+              : "Media, connections and the queue are stored on the backend. Scheduled posts run automatically even when this browser is closed. The calendar uses India Standard Time."}
           </p>
         </Dialog>
       )}
@@ -801,12 +823,18 @@ export default function Home() {
             MP4 · {formats[project.ratio].join(" × ")} · 24 fps · {timestamp(total(project.scenes))}
           </p>
           <SoundPicker value={sound} change={setSound} />
+          {!data?.setup.cloudRender && (sound === "Narration" || sound === "Both") && (
+            <p className="hint">
+              Browser export renders video and music locally. Voice narration requires an optional
+              FFmpeg renderer.
+            </p>
+          )}
           {error && <p role="alert">{error}</p>}
           <button disabled={exporting} className="btn primary" onClick={download}>
             {exporting ? (
               <>
                 <LoaderCircle className="spin" size={17} />
-                Rendering video…
+                {exportProgress > 0 ? `Rendering video… ${exportProgress}%` : "Rendering video…"}
               </>
             ) : (
               <>

@@ -3,25 +3,16 @@ import { writeFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { total, Scene } from "../lib/project"
 import { Sound } from "../lib/workflow"
+import { synthesizeMelody } from "../lib/audio-synth"
 import { check } from "./store"
 
 const rate = 24000
 // A soft, original repeating melody. Narration follows the exact scene boundaries.
 export function audio(dir: string, scenes: Scene[], sound: Sound) {
-  const samples = new Float32Array(total(scenes) * rate)
-  if (sound === "Music" || sound === "Both") {
-    const notes = [60, 67, 72, 76, 74, 67, 64, 67, 57, 64, 69, 72, 71, 67, 62, 64]
-    for (let beat = 0; (beat * rate) / 2 < samples.length; beat++) {
-      const freq = 440 * 2 ** ((notes[beat % notes.length] - 69) / 12)
-      for (let i = 0; i < rate * 2 && i + (beat * rate) / 2 < samples.length; i++) {
-        const t = i / rate,
-          x = 2 * Math.PI * freq * t
-        const envelope = Math.min(1, t * 45) * Math.exp(-3.6 * t)
-        samples[(beat * rate) / 2 + i] +=
-          envelope * (Math.sin(x) + 0.21 * Math.sin(2 * x)) * (sound === "Both" ? 0.055 : 0.145)
-      }
-    }
-  }
+  const samples =
+    sound === "Music" || sound === "Both"
+      ? synthesizeMelody(total(scenes), rate, sound === "Both" ? 0.055 : 0.145)
+      : new Float32Array(total(scenes) * rate)
   if (sound === "Narration" || sound === "Both") {
     let start = 0
     for (const scene of scenes) {

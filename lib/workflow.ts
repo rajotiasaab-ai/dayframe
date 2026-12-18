@@ -108,13 +108,21 @@ export type Job = Post & {
   photo?: boolean
 }
 export type Account = { id: string; name: string }
+export type SetupInfo = {
+  meta: boolean
+  google: boolean
+  ai: boolean
+  origin: string
+  photo: boolean
+  cloudRender: boolean
+}
 export type Workspace = {
   jobs: Job[]
   rule: Rule
   accounts: Partial<Record<Channel, Account>>
   pages: Account[]
   assets: Asset[]
-  setup: { meta: boolean; google: boolean; ai: boolean; origin: string; photo: boolean }
+  setup: SetupInfo
   heartbeat: number
 }
 export function when(at: number, tz = zone) {

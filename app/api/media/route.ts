@@ -1,8 +1,17 @@
 import { z } from "zod"
-import { statSync, appendFileSync, existsSync, renameSync, createReadStream, rmSync } from "node:fs"
+import {
+  statSync,
+  appendFileSync,
+  existsSync,
+  renameSync,
+  createReadStream,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { execFileSync } from "node:child_process"
 import { Readable } from "node:stream"
-import { file, check, get, put, remove, UserError } from "../../../server/store"
+import { file, check, get, put, remove, save, transaction, UserError } from "../../../server/store"
+import { inspectMp4Buffer } from "../../../lib/media-inspect"
 import { assetSchema, Asset, Job } from "../../../lib/workflow"
 
 export function GET(request: Request) {
@@ -38,8 +47,30 @@ export function GET(request: Request) {
 }
 export async function POST(request: Request) {
   try {
+    const url = new URL(request.url)
+    const jobId = url.searchParams.get("jobId")
+    if (jobId) {
+      check(z.uuid().safeParse(jobId).success, "Invalid job ID.")
+      const ctype = request.headers.get("content-type") || ""
+      check(ctype === "application/octet-stream" || ctype === "video/mp4", "Expected MP4 bytes.")
+      const job = get<Job>("job", jobId)
+      check(job && job.state === "Preparing" && !job.asset && job.video, "Job is not waiting for a render.")
+      const bytes = Buffer.from(await request.arrayBuffer())
+      check(bytes.length > 0 && bytes.length <= 95 * 1024 * 1024, "Invalid rendered video size.")
+      await inspectMp4Buffer(bytes)
+      writeFileSync(file(job.id), bytes)
+      transaction(() => {
+        const current = get<Job>("job", job.id)
+        if (!current || current.state !== "Preparing") return
+        current.ready = true
+        current.error = undefined
+        current.state = current.review ? "Review" : "Scheduled"
+        save(current)
+      })
+      return Response.json({ ok: true, id: job.id })
+    }
     check(request.headers.get("content-type") === "application/octet-stream", "Select a file.")
-    const params = Object.fromEntries(new URL(request.url).searchParams)
+    const params = Object.fromEntries(url.searchParams)
     const asset = assetSchema.parse({ ...params, size: Number(params.size) })
     const target = file(asset.id),
       part = target + ".part"
@@ -55,7 +86,7 @@ export async function POST(request: Request) {
     const bytes = Buffer.from(await request.arrayBuffer())
     const offset = existsSync(part) ? statSync(part).size : 0
     if (!bytes.length || offset !== Number(params.offset)) return Response.json({ offset })
-    check(bytes.length <= 4 * 1024 ** 2 && offset + bytes.length <= asset.size, "Invalid chunk.")
+    check(bytes.length <= 16 * 1024 ** 2 && offset + bytes.length <= asset.size, "Invalid chunk.")
     put("part", asset, asset.id)
     appendFileSync(part, bytes)
     if (offset + bytes.length === asset.size) {

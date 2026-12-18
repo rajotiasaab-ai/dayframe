@@ -25,8 +25,10 @@ import {
   incoming,
   pending,
 } from "../lib/workflow"
-import { Brand, Go, Run } from "./social"
+import { Brand, Go, MediaPreview, Run, useMediaUrl } from "./social"
 import { Picture } from "./studio"
+import { canRenderInBrowser, renderAndUploadJob, renderProjectToMp4 } from "../lib/browser-render"
+import { isBrowserDeskMode, saveBrowserRenderedJob } from "../lib/browser-desk"
 
 export function SoundPicker({ value, change }: { value: Sound; change: (s: Sound) => void }) {
   return (
@@ -299,7 +301,12 @@ export function Automation({
             {active && value.time
               ? "Next time · " +
                 when(next, value.zone) +
-                ". The server prepares one edition per day, up to an hour early."
+                ". " +
+                (isBrowserDeskMode()
+                  ? "Browser mode runs daily rehearsals while this tab is open, with no database or storage required."
+                  : data.setup.cloudRender
+                    ? "The server prepares one edition per day, up to an hour early."
+                    : "The backend generates each daily edition up to an hour early; open Dayframe in your browser to render the MP4.")
               : "Manual mode keeps the daily routine off. You can still run a test."}
           </p>
           <button className="btn primary" disabled={busy || !value.channels.length}>
@@ -320,6 +327,7 @@ export function Automation({
 export function Compose({
   data,
   run,
+  refresh,
   go,
   busy,
   project,
@@ -328,6 +336,7 @@ export function Compose({
 }: {
   data: Workspace
   run: Run
+  refresh: () => Promise<void>
   go: Go
   busy: boolean
   project: Project
@@ -341,6 +350,8 @@ export function Compose({
       ? project.plan.date + "T" + project.plan.time
       : localTime(Date.now() + 3600000),
   )
+  const [renderPct, setRenderPct] = useState<number | null>(null)
+  const [renderError, setRenderError] = useState("")
   const source = data.assets.find((a) => a.id === selected)
   const video = projects.find((p) => p.id === selected)
   const [v, set] = useState<Post>({
@@ -362,6 +373,7 @@ export function Compose({
     set((prev) => ({ ...prev, ...patch }))
   }
   async function send() {
+    setRenderError("")
     const at = timing === "Now" ? Date.now() : timeValue(time)
     if (timing === "Schedule" && !(at > Date.now())) {
       alert("Choose a future time.")
@@ -378,19 +390,43 @@ export function Compose({
       )
     )
       return
-    if (
-      await run({
-        action: "submit",
-        post: {
-          ...v,
-          at,
-          accounts: accountIds(data),
-          asset: source?.id,
-          video: video && { scenes: video.scenes, ratio: video.ratio },
-        },
-      })
-    )
-      go("Post queue")
+    const next = await run({
+      action: "submit",
+      post: {
+        ...v,
+        at,
+        accounts: accountIds(data),
+        asset: source?.id,
+        video: video && { scenes: video.scenes, ratio: video.ratio },
+      },
+    })
+    if (!next) return
+    if (!data.setup.cloudRender && video && canRenderInBrowser()) {
+      const created = next.jobs.find((j) => j.state === "Preparing" && !j.ready && j.video)
+      if (created?.video) {
+        try {
+          setRenderPct(0)
+          if (isBrowserDeskMode()) {
+            const blob = await renderProjectToMp4(created.video, created.sound, (pct) =>
+              setRenderPct(pct),
+            )
+            await saveBrowserRenderedJob(created.id, blob)
+          } else {
+            await renderAndUploadJob(created.id, created.video, created.sound, (pct) =>
+              setRenderPct(pct),
+            )
+          }
+          await refresh()
+        } catch (e) {
+          setRenderError(
+            e instanceof Error ? e.message : "Could not render in browser. Retry from Post queue.",
+          )
+        } finally {
+          setRenderPct(null)
+        }
+      }
+    }
+    go("Post queue")
   }
   return (
     <form
@@ -445,11 +481,9 @@ export function Compose({
             </div>
             <SoundPicker value={v.sound} change={(sound) => change({ sound })} />
           </>
-        ) : source?.type === "photo" ? (
-          <img alt={source.name} src={"/api/media?id=" + selected} />
-        ) : (
-          <video controls src={"/api/media?id=" + selected} />
-        )}
+        ) : source ? (
+          <MediaPreview id={selected} photo={source.type === "photo"} alt={source.name} />
+        ) : null}
         <label>
           Post title
           <input
@@ -504,16 +538,29 @@ export function Compose({
             />
           </label>
         )}
-        <p>Posts use a snapshot of these settings. The server must be running at the scheduled time.</p>
-        <button className="btn primary" disabled={busy || !v.channels.length || (!source && !video)}>
+        <p>
+          Posts use a snapshot of these settings.{" "}
+          {isBrowserDeskMode()
+            ? "In browser mode, rehearsals and media stay in this browser."
+            : data.setup.cloudRender
+              ? "The server must be running at the scheduled time."
+              : "Scheduled posts run automatically once media is uploaded."}
+        </p>
+        {renderError && <p role="alert">{renderError}</p>}
+        <button
+          className="btn primary"
+          disabled={busy || renderPct !== null || !v.channels.length || (!source && !video)}
+        >
           <Send size={16} />
-          {v.live
-            ? timing === "Now"
-              ? "Publish now"
-              : "Schedule post"
-            : timing === "Now"
-              ? "Run rehearsal"
-              : "Schedule rehearsal"}
+          {renderPct !== null
+            ? `Rendering video… ${renderPct}%`
+            : v.live
+              ? timing === "Now"
+                ? "Publish now"
+                : "Schedule post"
+              : timing === "Now"
+                ? "Run rehearsal"
+                : "Schedule rehearsal"}
         </button>
       </section>
     </form>
@@ -522,18 +569,26 @@ export function Compose({
 
 export function Details({
   j,
+  cloudRender,
+  rendering,
+  renderJob,
   run,
   go,
   busy,
   copy,
 }: {
   j: Job
+  cloudRender: boolean
+  rendering: boolean
+  renderJob: (j: Job) => Promise<void>
   run: Run
   go: Go
   busy: boolean
   copy: () => void
 }) {
   const [time, setTime] = useState(localTime(j.at))
+  const downloadHref = useMediaUrl(j.ready ? j.id : undefined)
+  const href = isBrowserDeskMode() ? downloadHref : "/api/media?id=" + j.id + "&download"
   return (
     <main className="flow">
       <button className="text-action" onClick={() => go("Post queue")}>
@@ -544,16 +599,35 @@ export function Details({
           <h2>{j.title}</h2>
           <p>{j.caption}</p>
           {j.ready ? (
-            j.photo ? (
-              <img src={"/api/media?id=" + j.id} alt={j.title} />
-            ) : (
-              <video controls playsInline preload="metadata" src={"/api/media?id=" + j.id} />
-            )
+            <MediaPreview id={j.id} photo={j.photo} alt={j.title} playsInline />
           ) : (
-            <p>{j.state === "Preparing" ? "Preparing media…" : "Media unavailable"}</p>
+            <>
+              <p>
+                {j.state === "Preparing"
+                  ? rendering
+                    ? "Rendering video in browser…"
+                    : cloudRender
+                      ? "Preparing media…"
+                      : "Waiting for browser render…"
+                  : "Media unavailable"}
+              </p>
+              {j.state === "Preparing" && j.video && !cloudRender && (
+                <button
+                  className="btn"
+                  disabled={rendering}
+                  onClick={() => void renderJob(j)}
+                >
+                  {rendering ? "Rendering…" : "Render video in browser"}
+                </button>
+              )}
+            </>
           )}
-          {j.ready && (
-            <a className="btn" download href={"/api/media?id=" + j.id + "&download"}>
+          {j.ready && href && (
+            <a
+              className="btn"
+              download={"dayframe-" + j.id.slice(0, 8) + (j.photo ? ".jpg" : ".mp4")}
+              href={href}
+            >
               <Download size={15} />
               Download {j.photo ? "JPEG" : "MP4"}
             </a>

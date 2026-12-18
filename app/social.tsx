@@ -24,7 +24,66 @@ import {
 } from "lucide-react"
 import { Channel, Workspace, Job, channels, pending, when } from "../lib/workflow"
 import { Project, total } from "../lib/project"
+import { canRenderInBrowser, renderAndUploadJob, renderProjectToMp4 } from "../lib/browser-render"
+import {
+  browserDispatch,
+  isBrowserDeskMode,
+  loadBrowserWorkspace,
+  resolveBrowserMediaUrl,
+  saveBrowserRenderedJob,
+  uploadBrowserAsset,
+} from "../lib/browser-desk"
 import { Picture, timestamp } from "./studio"
+
+export function useMediaUrl(id?: string): string | undefined {
+  const [src, setSrc] = useState<string | undefined>(() =>
+    !id ? undefined : isBrowserDeskMode() ? undefined : "/api/media?id=" + id,
+  )
+  useEffect(() => {
+    if (!id) {
+      setSrc(undefined)
+      return
+    }
+    if (!isBrowserDeskMode()) {
+      setSrc("/api/media?id=" + id)
+      return
+    }
+    let alive = true
+    void resolveBrowserMediaUrl(id)
+      .then((url) => {
+        if (alive) setSrc(url)
+      })
+      .catch(() => {
+        if (alive) setSrc(undefined)
+      })
+    return () => {
+      alive = false
+    }
+  }, [id])
+  return src
+}
+
+export function MediaPreview({
+  id,
+  photo,
+  alt,
+  preload = "metadata",
+  playsInline = false,
+}: {
+  id: string
+  photo?: boolean
+  alt: string
+  preload?: "metadata" | "none" | "auto"
+  playsInline?: boolean
+}) {
+  const src = useMediaUrl(id)
+  if (!src) return <p>Loading media…</p>
+  return photo ? (
+    <img alt={alt} src={src} />
+  ) : (
+    <video controls playsInline={playsInline} preload={preload} src={src} />
+  )
+}
 
 export const menu = [
   ["Dashboard", LayoutDashboard],
@@ -45,11 +104,23 @@ export function useDesk() {
   const [data, setData] = useState<Workspace>()
   const [message, notice] = useState("")
   const [busy, setBusy] = useState(false)
+  const [renderingId, setRenderingId] = useState<string>()
   const lock = useRef(false),
-    seq = useRef(0)
+    seq = useRef(0),
+    activeRender = useRef<string | null>(null),
+    failedRenders = useRef<Set<string>>(new Set())
   async function refresh() {
     if (lock.current) return
     const id = ++seq.current
+    if (isBrowserDeskMode()) {
+      try {
+        const next = loadBrowserWorkspace()
+        if (id === seq.current) setData(next)
+      } catch {
+        notice("Browser storage is unavailable.")
+      }
+      return
+    }
     try {
       const response = await fetch("/api/workspace", { cache: "no-store" })
       if (!response.ok) throw Error()
@@ -59,11 +130,49 @@ export function useDesk() {
       notice("Cannot reach Dayframe. Check that the server is running.")
     }
   }
+  async function renderJob(j: Job) {
+    if (!j.video || j.ready || j.state !== "Preparing" || activeRender.current) return
+    if (!canRenderInBrowser()) {
+      notice("Browser video rendering requires WebCodecs support.")
+      return
+    }
+    activeRender.current = j.id
+    setRenderingId(j.id)
+    try {
+      if (isBrowserDeskMode()) {
+        const blob = await renderProjectToMp4(j.video, j.sound)
+        const next = await saveBrowserRenderedJob(j.id, blob)
+        failedRenders.current.delete(j.id)
+        setData(next)
+      } else {
+        await renderAndUploadJob(j.id, j.video, j.sound)
+        failedRenders.current.delete(j.id)
+        await refresh()
+      }
+    } catch (e) {
+      failedRenders.current.add(j.id)
+      notice(e instanceof Error ? e.message : "Could not render video in browser.")
+    } finally {
+      activeRender.current = null
+      setRenderingId(undefined)
+    }
+  }
   useEffect(() => {
     void refresh()
     const interval = setInterval(refresh, 5000)
     return () => clearInterval(interval)
   }, [])
+  useEffect(() => {
+    if (!data || data.setup.cloudRender || !canRenderInBrowser() || activeRender.current) return
+    const waiting = data.jobs.find(
+      (j) =>
+        j.state === "Preparing" &&
+        j.video &&
+        !j.ready &&
+        !failedRenders.current.has(j.id),
+    )
+    if (waiting) void renderJob(waiting)
+  }, [data])
   const run: Run = async (input) => {
     if (lock.current) return
     lock.current = true
@@ -71,6 +180,11 @@ export function useDesk() {
     setBusy(true)
     notice("")
     try {
+      if (isBrowserDeskMode()) {
+        const next = await browserDispatch(input)
+        setData(next)
+        return next
+      }
       const res = await fetch("/api/workspace", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -83,14 +197,18 @@ export function useDesk() {
       const next = await res.json()
       setData(next)
       return next
-    } catch {
-      notice("No confirmation received. Check the queue before trying again.")
+    } catch (e) {
+      notice(
+        isBrowserDeskMode() && e instanceof Error
+          ? e.message
+          : "No confirmation received. Check the queue before trying again.",
+      )
     } finally {
       lock.current = false
       setBusy(false)
     }
   }
-  return { data, run, refresh, busy, message, notice }
+  return { data, run, refresh, busy, message, notice, renderJob, renderingId }
 }
 
 export function Brand({ c }: { c: Channel }) {
@@ -188,10 +306,21 @@ export function Accounts({ data, go, run }: { data: Workspace; go: Go; run: Run 
         <h2>
           <ShieldCheck size={20} /> Connection setup
         </h2>
-        <p>
-          Use the official sign-in pages to grant access. Add app credentials to <code>.env.local</code>{" "}
-          on your server and restart Dayframe. Keep passwords and secret keys out of posts.
-        </p>
+        {isBrowserDeskMode() ? (
+          <p>
+            This Cloudflare Pages deployment runs in <strong>browser-only mode</strong> with no D1
+            database or R2 storage. Your projects, media library, and rehearsal queue stay locally
+            in this browser. Connecting live social accounts and publishing while your browser is
+            closed requires running Dayframe on a backend server (for example locally with{" "}
+            <code>npm run dev</code>).
+          </p>
+        ) : (
+          <p>
+            Use the official sign-in pages to grant access. Add app credentials in Cloudflare
+            secrets (or <code>.env.local</code> for local runs). Keep passwords and secret keys out
+            of posts.
+          </p>
+        )}
         <p>
           Set a random <code>DAYFRAME_KEY</code> of at least 32 characters to encrypt account tokens.
           Keep it unchanged after connecting.
@@ -521,6 +650,18 @@ export function Library({
   const [error, setError] = useState("")
   async function upload(f: File) {
     setError("")
+    if (isBrowserDeskMode()) {
+      try {
+        setProgress("Saving in browser…")
+        await uploadBrowserAsset(f)
+        await refresh()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not save file in this browser.")
+      } finally {
+        setProgress("")
+      }
+      return
+    }
     const key = "dayframe-upload:" + [f.name, f.size, f.lastModified].join("-")
     try {
       setProgress("Checking file…")
@@ -545,7 +686,7 @@ export function Library({
       let offset = await chunk(0, new Blob())
       while (offset < f.size) {
         setProgress("Uploading · " + Math.round((100 * offset) / f.size) + "%")
-        offset = await chunk(offset, f.slice(offset, offset + 4 * 1024 ** 2))
+        offset = await chunk(offset, f.slice(offset, offset + 6 * 1024 ** 2))
       }
       localStorage.removeItem(key)
       await refresh()
@@ -578,11 +719,7 @@ export function Library({
       <div className="projects">
         {data.assets.map((a) => (
           <article key={a.id} className="panel block stack">
-            {a.type === "video" ? (
-              <video controls preload="metadata" src={"/api/media?id=" + a.id} />
-            ) : (
-              <img alt={a.name} src={"/api/media?id=" + a.id} />
-            )}
+            <MediaPreview id={a.id} photo={a.type === "photo"} alt={a.name} />
             <strong>{a.name}</strong>
             <div className="row">
               <button className="btn small" onClick={() => use(a.id)}>

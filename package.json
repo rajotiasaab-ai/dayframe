@@ -4,8 +4,12 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
+    "build:pages": "node scripts/build-pages.mjs",
     "start": "next start --hostname 127.0.0.1",
     "check": "tsc --noEmit",
+    "check:cloudflare": "node scripts/check-cloudflare.mjs",
+    "dev:pages": "wrangler pages dev out --port 8788",
+    "deploy:pages": "node scripts/build-pages.mjs && wrangler pages deploy out --project-name dayframe",
     "test": "node --test tests/studio.test.mjs",
     "test:publishing": "node --test tests/publishing.test.mjs",
     "test:worker": "tsx --test tests/worker.test.ts",
@@ -18,6 +22,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "lucide-react": "^1.94.0",
     "luxon": "^3.7.2",
+    "mp4-muxer": "^5.2.2",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -31,6 +36,7 @@
     "playwright": "^1.66.1",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "wrangler": "^4.176.0"
   }
 }
