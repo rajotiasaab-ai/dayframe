@@ -1,0 +1,14 @@
+services:
+  dayframe:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file: .env.local
+    environment:
+      DAYFRAME_DATA: /data
+      DAYFRAME_PASSWORD: ${DAYFRAME_PASSWORD:?Set the owner password in .env.local and pass --env-file .env.local}
+    volumes:
+      - dayframe-data:/data
+volumes:
+  dayframe-data:
