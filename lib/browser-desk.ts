@@ -3,9 +3,11 @@ import { z } from "zod"
 import { sample } from "./project"
 import { inspectJpeg, inspectMp4FromRanges } from "./media-inspect"
 import { AiScript } from "./ai-script"
+import { checkLive, disconnectLive, liveState, refreshLiveAccounts, selectLivePage, sendLive } from "./browser-live"
 import {
   Asset,
   assetSchema,
+  Channel,
   defaults,
   Job,
   pending,
@@ -79,6 +81,7 @@ const urlCache = new Map<string, string>()
 let aiStatus: { ai: boolean; protected: boolean } = { ai: false, protected: false }
 
 export async function refreshBrowserAiStatus(): Promise<{ ai: boolean; protected: boolean }> {
+  await refreshLiveAccounts()
   try {
     const res = await fetch("/api/generate", { cache: "no-store" })
     if (!res.ok) return aiStatus
@@ -182,11 +185,11 @@ function toWorkspace(state: DeskState): Workspace {
     rule: state.rule,
     jobs: state.jobs,
     assets: state.assets,
-    accounts: {},
-    pages: [],
+    accounts: liveState().accounts,
+    pages: liveState().pages,
     setup: {
-      meta: false,
-      google: false,
+      meta: liveState().setup.meta,
+      google: liveState().setup.google,
       ai: isAiEnabled(),
       aiNeedsPassword: aiStatus.ai && !aiStatus.protected && !isLocalBrowserOrigin(),
       origin,
@@ -237,8 +240,9 @@ function deliverDueJobs(state: DeskState, now: number): boolean {
   for (const j of state.jobs) {
     if (j.state === "Scheduled" && j.at <= now && j.ready) {
       if (j.live) {
-        j.state = "Review"
-        j.error = "Connect a backend server to publish live posts."
+        // Publishing runs in this tab (see publishBrowserLiveJobs); the open page keeps the upload alive.
+        j.state = "Sending"
+        j.results = Object.fromEntries(j.channels.map((c) => [c, { status: "Sending" as const }]))
       } else {
         for (const c of j.channels) {
           j.results[c] = { status: "Rehearsed" }
@@ -370,7 +374,7 @@ export async function browserDispatch(input: Record<string, unknown>): Promise<W
       const nextRule = rule.parse(input.rule)
       if (nextRule.live) {
         throw new Error(
-          "Live social publishing requires a backend server. Switch delivery to Rehearsal on Pages browser mode.",
+          "Daily live automation needs an always-on server. Use Post to publish now or at a set time while this tab is open, or keep delivery on Rehearsal.",
         )
       }
       if (nextRule.ai && !isAiEnabled()) {
@@ -444,12 +448,19 @@ export async function browserDispatch(input: Record<string, unknown>): Promise<W
     }
     case "submit": {
       const parsed = post.parse(input.post)
+      const connected = liveState().accounts
       if (parsed.live) {
-        throw new Error(
-          "Live social publishing requires a backend server. Switch delivery to Rehearsal.",
-        )
+        for (const c of parsed.channels) {
+          if (!connected[c]) throw new Error("Connect " + c + " under Accounts before posting live.")
+        }
       }
-      const j = createInitialJob({ ...parsed, live: false })
+      const j = createInitialJob({
+        ...parsed,
+        live: parsed.live,
+        accounts: parsed.live
+          ? Object.fromEntries(parsed.channels.map((c) => [c, connected[c]!.id]))
+          : {},
+      })
       if (j.asset) {
         const asset = state.assets.find((a) => a.id === j.asset)
         if (!asset) throw new Error("Choose a library file.")
@@ -512,10 +523,25 @@ export async function browserDispatch(input: Record<string, unknown>): Promise<W
       j.updated = now
       break
     }
+    case "page": {
+      await selectLivePage(String(input.id ?? ""))
+      break
+    }
+    case "disconnect": {
+      const channel = String(input.channel ?? "") as Channel
+      if (!["YouTube", "Facebook", "Instagram"].includes(channel)) throw new Error("Unknown account.")
+      await disconnectLive(channel)
+      break
+    }
     case "retry": {
       const j = state.jobs.find((x) => x.id === input.id)
       if (!j || j.state !== "Attention") throw new Error("This post is not waiting for a retry.")
-      if (!j.ready) {
+      const channel = input.channel as Channel | undefined
+      if (j.live && j.ready && channel && j.results[channel]?.status === "Failed") {
+        j.results[channel] = { status: "Sending" }
+        j.state = "Sending"
+        j.updated = now
+      } else if (!j.ready) {
         if (j.asset || j.error === "Render removed") throw new Error("That render has been removed.")
         j.error = undefined
         j.state = "Preparing"
@@ -543,4 +569,106 @@ export async function browserDispatch(input: Record<string, unknown>): Promise<W
 
   writeState(state)
   return toWorkspace(state)
+}
+
+// ---------------------------------------------------------------------------
+// Live publishing from the open browser tab (Pages Functions hold the tokens).
+// ---------------------------------------------------------------------------
+
+const liveActive = new Set<string>()
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+function patchJob(id: string, change: (j: Job) => void) {
+  const state = readState()
+  const job = state.jobs.find((x) => x.id === id)
+  if (!job) return
+  change(job)
+  job.updated = Date.now()
+  writeState(state)
+}
+
+function settleJob(j: Job) {
+  const results = Object.values(j.results)
+  if (results.some((r) => r.status === "Sending" || r.status === "Processing")) j.state = "Sending"
+  else if (results.some((r) => r.status === "Failed" || r.status === "Check account")) j.state = "Attention"
+  else j.state = "Finished"
+}
+
+async function publishOne(id: string) {
+  const first = readState().jobs.find((x) => x.id === id)
+  if (!first) return
+  const blob = await getMediaBlob(first.asset ?? first.id)
+  for (const c of first.channels) {
+    const current = readState().jobs.find((x) => x.id === id)?.results[c]
+    if (current?.status !== "Sending") continue
+    if (current.message === "started") {
+      // The tab was closed or reloaded mid-upload: never resend automatically.
+      patchJob(id, (j) => {
+        j.results[c] = {
+          status: "Check account",
+          message: "No confirmation. Check the platform before posting again.",
+        }
+      })
+      continue
+    }
+    if (!blob) {
+      patchJob(id, (j) => {
+        j.results[c] = { status: "Failed", message: "The video file is no longer stored in this browser." }
+      })
+      continue
+    }
+    patchJob(id, (j) => {
+      j.results[c] = { status: "Sending", message: "started" }
+    })
+    const latest = readState().jobs.find((x) => x.id === id) ?? first
+    const result = await sendLive(latest, blob, c)
+    patchJob(id, (j) => {
+      j.results[c] = result
+    })
+  }
+  // Follow platform processing (and Instagram's final publish) while the tab stays open.
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const now = readState().jobs.find((x) => x.id === id)
+    const processing = (now?.channels ?? []).filter(
+      (c) => now?.results[c]?.status === "Processing" && now.results[c]?.remote,
+    )
+    if (!processing.length) break
+    await wait(attempt === 0 ? 8000 : 15000)
+    for (const c of processing) {
+      const remote = readState().jobs.find((x) => x.id === id)?.results[c]?.remote
+      if (!remote) continue
+      const update = await checkLive(c, remote)
+      if (update) {
+        patchJob(id, (j) => {
+          j.results[c] = { ...j.results[c], ...update, remote: update.remote ?? remote }
+        })
+      }
+    }
+  }
+  patchJob(id, (j) => {
+    for (const c of j.channels) {
+      if (j.results[c]?.status === "Processing") {
+        j.results[c] = {
+          ...j.results[c],
+          status: "Check account",
+          message: "Still processing. Check the platform for the final result.",
+        }
+      }
+    }
+    settleJob(j)
+  })
+}
+
+export async function runBrowserLiveJobs(): Promise<Workspace | undefined> {
+  const todo = readState().jobs.filter((j) => j.live && j.state === "Sending" && !liveActive.has(j.id))
+  if (!todo.length) return undefined
+  for (const job of todo) {
+    liveActive.add(job.id)
+    try {
+      await publishOne(job.id)
+    } finally {
+      liveActive.delete(job.id)
+    }
+  }
+  return toWorkspace(readState())
 }

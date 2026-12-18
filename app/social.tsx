@@ -32,6 +32,7 @@ import {
   loadBrowserWorkspace,
   refreshBrowserAiStatus,
   resolveBrowserMediaUrl,
+  runBrowserLiveJobs,
   saveBrowserRenderedJob,
   uploadBrowserAsset,
 } from "../lib/browser-desk"
@@ -170,6 +171,9 @@ export function useDesk() {
   useEffect(() => {
     if (!data || data.setup.cloudRender || activeRender.current) return
     if (isBrowserDeskMode()) {
+      if (data.jobs.some((j) => j.live && j.state === "Sending")) {
+        void runBrowserLiveJobs().then((next) => next && setData(next))
+      }
       const pendingAi = data.jobs.find(
         (j) =>
           j.state === "Preparing" &&
@@ -337,11 +341,10 @@ export function Accounts({ data, go, run }: { data: Workspace; go: Go; run: Run 
         </h2>
         {isBrowserDeskMode() ? (
           <p>
-            This Cloudflare Pages deployment runs in <strong>browser-only mode</strong> with no D1
-            database or R2 storage. Your projects, media library, and rehearsal queue stay locally
-            in this browser. Connecting live social accounts and publishing while your browser is
-            closed requires running Dayframe on a backend server (for example locally with{" "}
-            <code>npm run dev</code>).
+            This Cloudflare Pages deployment keeps your projects, media library and queue in this
+            browser. Account sign-ins are handled by Pages Functions, which keep your tokens in
+            encrypted cookies. Live posts are sent from this browser tab, so keep it open until a
+            post finishes. Posting while the browser is closed needs an always-on server.
           </p>
         ) : (
           <p>
