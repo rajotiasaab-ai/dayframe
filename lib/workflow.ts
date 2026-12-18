@@ -112,6 +112,7 @@ export type SetupInfo = {
   meta: boolean
   google: boolean
   ai: boolean
+  aiNeedsPassword?: boolean
   origin: string
   photo: boolean
   cloudRender: boolean

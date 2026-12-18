@@ -228,10 +228,21 @@ export function Automation({
             >
               <option value="local">My own lines · offline</option>
               <option disabled={!data.setup.ai} value="ai">
-                AI script and caption {data.setup.ai ? "" : "· requires an API key"}
+                AI script and caption{" "}
+                {data.setup.ai
+                  ? ""
+                  : data.setup.aiNeedsPassword
+                    ? "· set DAYFRAME_PASSWORD to protect key"
+                    : "· requires an API key"}
               </option>
             </select>
           </label>
+          {data.setup.aiNeedsPassword && (
+            <p className="hint" role="status">
+              OPENAI_API_KEY is configured. Add <code>DAYFRAME_PASSWORD</code> in Cloudflare Pages
+              Settings to protect your API key before generating AI scripts.
+            </p>
+          )}
           <label>
             {value.ai ? "Topics" : "Daily lines"}
             <textarea
@@ -604,11 +615,13 @@ export function Details({
             <>
               <p>
                 {j.state === "Preparing"
-                  ? rendering
-                    ? "Rendering video in browser…"
-                    : cloudRender
-                      ? "Preparing media…"
-                      : "Waiting for browser render…"
+                  ? j.ai && !j.video
+                    ? "Generating AI script…"
+                    : rendering
+                      ? "Rendering video in browser…"
+                      : cloudRender
+                        ? "Preparing media…"
+                        : "Waiting for browser render…"
                   : "Media unavailable"}
               </p>
               {j.state === "Preparing" && j.video && !cloudRender && (

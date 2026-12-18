@@ -27,8 +27,10 @@ import { Project, total } from "../lib/project"
 import { canRenderInBrowser, renderAndUploadJob, renderProjectToMp4 } from "../lib/browser-render"
 import {
   browserDispatch,
+  generateBrowserAiJob,
   isBrowserDeskMode,
   loadBrowserWorkspace,
+  refreshBrowserAiStatus,
   resolveBrowserMediaUrl,
   saveBrowserRenderedJob,
   uploadBrowserAsset,
@@ -159,11 +161,38 @@ export function useDesk() {
   }
   useEffect(() => {
     void refresh()
+    if (isBrowserDeskMode()) {
+      void refreshBrowserAiStatus().then(() => refresh())
+    }
     const interval = setInterval(refresh, 5000)
     return () => clearInterval(interval)
   }, [])
   useEffect(() => {
-    if (!data || data.setup.cloudRender || !canRenderInBrowser() || activeRender.current) return
+    if (!data || data.setup.cloudRender || activeRender.current) return
+    if (isBrowserDeskMode()) {
+      const pendingAi = data.jobs.find(
+        (j) =>
+          j.state === "Preparing" &&
+          j.ai &&
+          !j.video &&
+          !failedRenders.current.has(j.id),
+      )
+      if (pendingAi) {
+        activeRender.current = pendingAi.id
+        setRenderingId(pendingAi.id)
+        void generateBrowserAiJob(pendingAi.id)
+          .then((next) => setData(next))
+          .catch(() => {
+            failedRenders.current.add(pendingAi.id)
+          })
+          .finally(() => {
+            activeRender.current = null
+            setRenderingId(undefined)
+          })
+        return
+      }
+    }
+    if (!canRenderInBrowser()) return
     const waiting = data.jobs.find(
       (j) =>
         j.state === "Preparing" &&

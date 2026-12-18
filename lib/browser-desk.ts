@@ -2,6 +2,7 @@ import { DateTime } from "luxon"
 import { z } from "zod"
 import { sample } from "./project"
 import { inspectJpeg, inspectMp4FromRanges } from "./media-inspect"
+import { AiScript } from "./ai-script"
 import {
   Asset,
   assetSchema,
@@ -75,6 +76,40 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 const urlCache = new Map<string, string>()
+let aiStatus: { ai: boolean; protected: boolean } = { ai: false, protected: false }
+
+export async function refreshBrowserAiStatus(): Promise<{ ai: boolean; protected: boolean }> {
+  try {
+    const res = await fetch("/api/generate", { cache: "no-store" })
+    if (!res.ok) return aiStatus
+    const data = (await res.json()) as { ai?: unknown; protected?: unknown }
+    aiStatus = { ai: Boolean(data.ai), protected: Boolean(data.protected) }
+  } catch {
+    // Keep default offline status when Pages Functions are unavailable.
+  }
+  return aiStatus
+}
+
+function isLocalBrowserOrigin(): boolean {
+  if (typeof window === "undefined") return false
+  return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(window.location.host)
+}
+
+function isAiEnabled(): boolean {
+  return aiStatus.ai && (aiStatus.protected || isLocalBrowserOrigin())
+}
+
+async function fetchAiScript(prompt: string, edition?: string): Promise<AiScript> {
+  const res = await fetch("/api/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt, edition }),
+  })
+  if (!res.ok) {
+    throw new Error((await res.text()).slice(0, 200) || "Could not generate script with OpenAI.")
+  }
+  return (await res.json()) as AiScript
+}
 
 export async function saveMediaBlob(id: string, blob: Blob): Promise<void> {
   const db = await openDb()
@@ -152,7 +187,8 @@ function toWorkspace(state: DeskState): Workspace {
     setup: {
       meta: false,
       google: false,
-      ai: false,
+      ai: isAiEnabled(),
+      aiNeedsPassword: aiStatus.ai && !aiStatus.protected && !isLocalBrowserOrigin(),
       origin,
       photo: false,
       cloudRender: false,
@@ -161,19 +197,26 @@ function toWorkspace(state: DeskState): Workspace {
   }
 }
 
-function generateLocalScript(j: Job) {
-  const prompt = (j.prompt || "Start with one small step").trim()
-  const lines = ["A thought for today", prompt, "Try it today!"]
-  j.title = prompt.slice(0, 80)
+function applyScriptCopy(j: Job, copy: AiScript) {
+  j.title = copy.title
   j.video = {
     ratio: "9:16",
     scenes: sample.scenes.map((s, i) => ({
       ...s,
-      text: lines[i],
-      duration: Math.min(10, Math.max(4, Math.ceil(lines[i].length / 10))),
+      text: copy.lines[i],
+      duration: Math.min(10, Math.max(4, Math.ceil(copy.lines[i].length / 10))),
     })),
   }
-  j.caption = [prompt, j.tags].filter(Boolean).join("\n\n")
+  j.caption = [copy.caption, j.tags].filter(Boolean).join("\n\n")
+}
+
+function generateLocalScript(j: Job) {
+  const prompt = (j.prompt || "Start with one small step").trim()
+  applyScriptCopy(j, {
+    title: prompt.slice(0, 80),
+    lines: ["A thought for today", prompt, "Try it today!"],
+    caption: prompt,
+  })
 }
 
 function createInitialJob(input: Post): Job {
@@ -236,12 +279,30 @@ function runDailySchedule(state: DeskState, now: number): boolean {
   })
   j.prompt = prompt
   j.tags = r.tags
+  j.ai = r.ai
   j.daily = date
-  generateLocalScript(j)
+  if (!r.ai) generateLocalScript(j)
   state.editions[date] = j.id
   state.sequence += 1
   state.jobs.unshift(j)
   return true
+}
+
+export async function generateBrowserAiJob(jobId: string): Promise<Workspace> {
+  const state = readState()
+  const job = state.jobs.find((j) => j.id === jobId)
+  if (!job || job.state !== "Preparing" || job.video || !job.prompt) return toWorkspace(state)
+  try {
+    const copy = await fetchAiScript(job.prompt, job.daily)
+    applyScriptCopy(job, copy)
+    job.error = undefined
+  } catch (e) {
+    job.state = "Attention"
+    job.error = e instanceof Error ? e.message : "Could not generate script with OpenAI."
+  }
+  job.updated = Date.now()
+  writeState(state)
+  return toWorkspace(state)
 }
 
 export function loadBrowserWorkspace(): Workspace {
@@ -312,15 +373,21 @@ export async function browserDispatch(input: Record<string, unknown>): Promise<W
           "Live social publishing requires a backend server. Switch delivery to Rehearsal on Pages browser mode.",
         )
       }
-      if (nextRule.ai) {
-        throw new Error("AI script writing requires OPENAI_API_KEY on a backend server.")
+      if (nextRule.ai && !isAiEnabled()) {
+        throw new Error(
+          aiStatus.ai && !aiStatus.protected && !isLocalBrowserOrigin()
+            ? "Set DAYFRAME_PASSWORD in Cloudflare Pages Settings to protect your OpenAI API key."
+            : "Configure OPENAI_API_KEY in Cloudflare Pages Settings or use your own lines.",
+        )
       }
       if (
         !nextRule.topics
           .split("\n")
-          .every((t) => t.trim().length <= 90)
+          .every((t) => t.trim().length <= (nextRule.ai ? 350 : 90))
       ) {
-        throw new Error("Use shorter lines. Each local topic can have up to 90 characters.")
+        throw new Error(
+          "Use shorter lines. Each local topic can have up to 90 characters and each AI prompt up to 350.",
+        )
       }
       for (const j of state.jobs) {
         if (j.daily && ["Scheduled", "Preparing", "Review"].includes(j.state)) {
@@ -329,15 +396,23 @@ export async function browserDispatch(input: Record<string, unknown>): Promise<W
           if (j.at > now) delete state.editions[j.daily]
         }
       }
-      state.rule = { ...nextRule, live: false, ai: false }
+      state.rule = { ...nextRule, live: false }
       state.enabled = now
       break
     }
     case "trial": {
       const r = rule.parse(input.rule)
-      if (r.ai) throw new Error("AI script writing requires OPENAI_API_KEY on a backend server.")
-      if (!r.topics.split("\n").every((t) => t.trim().length <= 90)) {
-        throw new Error("Use shorter lines. Each local topic can have up to 90 characters.")
+      if (r.ai && !isAiEnabled()) {
+        throw new Error(
+          aiStatus.ai && !aiStatus.protected && !isLocalBrowserOrigin()
+            ? "Set DAYFRAME_PASSWORD in Cloudflare Pages Settings to protect your OpenAI API key."
+            : "Configure OPENAI_API_KEY in Cloudflare Pages Settings or use your own lines.",
+        )
+      }
+      if (!r.topics.split("\n").every((t) => t.trim().length <= (r.ai ? 350 : 90))) {
+        throw new Error(
+          "Use shorter lines. Each local topic can have up to 90 characters and each AI prompt up to 350.",
+        )
       }
       const lines = r.topics
         .split("\n")
@@ -357,7 +432,13 @@ export async function browserDispatch(input: Record<string, unknown>): Promise<W
       })
       j.prompt = prompt
       j.tags = r.tags
-      generateLocalScript(j)
+      j.ai = r.ai
+      if (r.ai) {
+        const copy = await fetchAiScript(prompt)
+        applyScriptCopy(j, copy)
+      } else {
+        generateLocalScript(j)
+      }
       state.jobs.unshift(j)
       break
     }

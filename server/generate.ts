@@ -1,13 +1,9 @@
-import { z } from "zod"
 import { sample } from "../lib/project"
 import { Job } from "../lib/workflow"
+import { buildOpenAiRequestBody, parseOpenAiScriptResponse } from "../lib/ai-script"
 import { json, bearer } from "./network"
 import { check } from "./store"
-const script = z.object({
-  title: z.string().trim().min(1).max(80),
-  caption: z.string().max(1400),
-  lines: z.array(z.string().trim().min(1).max(90)).length(3),
-})
+
 export async function generate(j: Job) {
   const prompt = j.prompt!
   let copy = {
@@ -20,36 +16,15 @@ export async function generate(j: Job) {
     const answer = await json("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { ...bearer(process.env.OPENAI_API_KEY), "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: process.env.OPENAI_TEXT_MODEL || "gpt-5-mini",
-        store: false,
-        instructions:
-          "Write an original English three-scene animated social video for the supplied topic. Use one short hook, one specific idea and one closing line. Maximum 7 words per line. Include a short title and a caption with relevant hashtags.",
-        input: prompt + "\nEdition: " + j.daily,
-        text: {
-          format: {
-            type: "json_schema",
-            name: "daily_video",
-            strict: true,
-            schema: {
-              type: "object",
-              properties: {
-                title: { type: "string" },
-                lines: { type: "array", items: { type: "string" } },
-                caption: { type: "string" },
-              },
-              required: ["title", "lines", "caption"],
-              additionalProperties: false,
-            },
-          },
-        },
-      }),
+      body: JSON.stringify(
+        buildOpenAiRequestBody(prompt, j.daily, process.env.OPENAI_TEXT_MODEL || "gpt-5-mini"),
+      ),
     })
-    const block = answer.output
-      ?.find((o: { type: string }) => o.type === "message")
-      ?.content?.find((b: { type: string }) => b.type === "output_text")
-    check(block?.text, "The writing service returned no script.")
-    copy = script.parse(JSON.parse(block.text))
+    try {
+      copy = parseOpenAiScriptResponse(answer)
+    } catch {
+      check(false, "The writing service returned no script.")
+    }
   }
   j.title = copy.title
   j.video = {
