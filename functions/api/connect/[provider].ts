@@ -89,8 +89,15 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
       query.access_type = "offline"
       query.prompt = "consent"
     } else {
-      query.scope =
-        "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish"
+      // Facebook Login for Business ignores `scope`; permissions come from a saved configuration.
+      const configId = envString(env, "META_CONFIG_ID")
+      if (configId) {
+        query.config_id = configId
+        query.override_default_response_type = "true"
+      } else {
+        query.scope =
+          "pages_show_list,pages_read_engagement,pages_manage_posts"
+      }
     }
     auth.search = new URLSearchParams(query).toString()
     const response = new Response(null, { status: 302 })
@@ -144,7 +151,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
       fb_exchange_token: grant.access_token,
     })
     const accounts = await getJson(
-      graph + "/me/accounts?limit=25&fields=id,name,access_token,instagram_business_account{id,username}",
+      graph + "/me/accounts?limit=25&fields=id,name,access_token",
       longLived.access_token,
     )
     if (!accounts.data?.length) throw new Error("No eligible Pages.")
@@ -152,12 +159,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
       id: String(p.id),
       name: String(p.name).slice(0, 80),
       token: String(p.access_token),
-      ig: p.instagram_business_account
-        ? {
-            id: String(p.instagram_business_account.id),
-            username: p.instagram_business_account.username,
-          }
-        : undefined,
     }))
     const sealed = await seal(env, {
       pages,

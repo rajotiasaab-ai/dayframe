@@ -4,8 +4,8 @@ import "./globals.css"
 import "./social.css"
 
 export const metadata = {
-  title: "Dayframe — Social video studio",
-  description: "Create animated videos and plan your social posts.",
+  title: "SocialFlow — Automated Video Publishing Platform",
+  description: "Monitor Google Drive videos, manage your publishing queue, and schedule posts to Facebook Pages and YouTube Channels.",
 }
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

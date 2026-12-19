@@ -42,10 +42,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             access_type: "offline",
             prompt: "consent",
           }
-        : {
-            scope:
-              "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish",
-          }),
+        : process.env.META_CONFIG_ID
+          ? { config_id: process.env.META_CONFIG_ID, override_default_response_type: "true" }
+          : {
+              scope:
+                "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish",
+            }),
     }).toString()
     const res = NextResponse.redirect(auth)
     res.cookies.set(cookie, state + "." + verifier, {

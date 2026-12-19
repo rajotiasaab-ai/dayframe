@@ -45,7 +45,7 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
         write(result.active.caption)
       }
     } catch (e) {
-      warn(e instanceof Error ? e.message : "Unable to reach Dayframe.")
+      warn(e instanceof Error ? e.message : "Unable to reach SocialFlow.")
     } finally {
       setBusy(false)
     }
@@ -71,7 +71,7 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
           yt.name +
           ") and Facebook (" +
           fb.name +
-          ")? Existing and future MP4s are included. Dayframe will store encrypted connections and run even when this tab is closed.",
+          ")? Existing and future MP4s are included. SocialFlow will store encrypted connections and run even when this tab is closed.",
       )
     )
       return
@@ -95,8 +95,7 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
         <div>
           <h2>One video a day, straight from Drive</h2>
           <p>
-            Dayframe picks the oldest eligible MP4 by creation date. The schedule runs on Cloudflare even
-            when your computer is off.
+            SocialFlow picks the oldest eligible MP4 by creation date and tracks Drive file IDs to prevent duplicate uploads. The schedule runs on Cloudflare even when your computer is off.
           </p>
         </div>
       </section>
@@ -126,7 +125,7 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
             <>
               <p>
                 Sign in with the Google account that can read your video folder. Google grants read-only
-                access to all Drive files. Dayframe uses the folder you choose.
+                access to all Drive files. SocialFlow uses the folder you choose.
               </p>
               <a className="btn primary" href="/api/connect/google?drive=1">
                 <FolderOpen size={16} /> Connect Google Drive
@@ -158,6 +157,11 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
             Keep only videos you want published in this folder. Use H.264 MP4s up to 90 MB, vertical
             9:16, lasting 3–60 seconds. Subfolders are skipped.
           </div>
+          {!state?.folder && (
+            <div className="folder-tree" aria-label="Recommended Google Drive folder structure">
+              {`Google Drive/\n└── SocialFlow/\n    └── Videos/\n        ├── video-01.mp4\n        ├── video-02.mp4\n        └── video-05.mp4`}
+            </div>
+          )}
           {state?.folder && (
             <>
               <h3>
@@ -181,6 +185,11 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
                 />
               )}
               <div className="drive-files">
+                <div className="drive-table-head">
+                  <span />
+                  <span>Video & Details</span>
+                  <span>Status</span>
+                </div>
                 {state.videos.map((v) => (
                   <button
                     key={v.id}
@@ -188,7 +197,7 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
                     aria-pressed={preview === v.id}
                     onClick={() => show(preview === v.id ? "" : v.id)}
                   >
-                    <PlayCircle size={21} />
+                    <PlayCircle size={20} />
                     <span>
                       <strong>{v.name}</strong>
                       <small>
@@ -196,7 +205,13 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
                         · {(v.size / 1048576).toFixed(1)} MB
                       </small>
                     </span>
-                    <small>{v.reason || (v === next ? "Next up" : "Ready")}</small>
+                    <small
+                      className={
+                        v.reason ? "status-warn" : v === next ? "status-next" : "status-ready"
+                      }
+                    >
+                      {v.reason || (v === next ? "Next up" : "Ready")}
+                    </small>
                   </button>
                 ))}
               </div>
@@ -288,21 +303,32 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
         </section>
       </div>
       <section className="panel block stack">
-        <h2>Drive posting history</h2>
-        {!state?.history.length && (
+        <div>
+          <span className="section-kicker">Results & History</span>
+          <h2>Drive posting history</h2>
+        </div>
+        {!state?.history.length ? (
           <p>
             Daily results will appear here. Submitted videos may still be processing on the platform.
           </p>
-        )}
-        {state?.history.map((item) => (
-          <div className="drive-result" key={item.day}>
-            <strong>
-              {item.day} · {item.title}
-            </strong>
-            {item.youtube && <p>YouTube · {item.youtube}</p>}
-            {item.facebook && <p>Facebook · {item.facebook}</p>}
+        ) : (
+          <div className="drive-files">
+            <div className="drive-table-head history-head">
+              <span>Date · Video</span>
+              <span>YouTube</span>
+              <span>Facebook</span>
+            </div>
+            {state.history.map((item) => (
+              <div className="drive-result" key={item.day}>
+                <strong>
+                  {item.day} · {item.title}
+                </strong>
+                <p>{item.youtube ? "YouTube · " + item.youtube : "—"}</p>
+                <p>{item.facebook ? "Facebook · " + item.facebook : "—"}</p>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </section>
     </main>
   )

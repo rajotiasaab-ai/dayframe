@@ -541,7 +541,7 @@ export async function browserDispatch(input: Record<string, unknown>): Promise<W
     }
     case "disconnect": {
       const channel = String(input.channel ?? "") as Channel
-      if (!["YouTube", "Facebook", "Instagram"].includes(channel)) throw new Error("Unknown account.")
+      if (!["YouTube", "Facebook"].includes(channel)) throw new Error("Unknown account.")
       await disconnectLive(channel)
       break
     }
@@ -638,7 +638,7 @@ async function publishOne(id: string) {
       j.results[c] = result
     })
   }
-  // Follow platform processing (and Instagram's final publish) while the tab stays open.
+  // Follow platform processing while the tab stays open.
   for (let attempt = 0; attempt < 40; attempt++) {
     const now = readState().jobs.find((x) => x.id === id)
     const processing = (now?.channels ?? []).filter(

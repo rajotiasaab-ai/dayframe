@@ -3,6 +3,8 @@ import { z } from "zod"
 import { artNames, motions, maxScenes, maxText } from "./project"
 
 export const channels = ["Instagram", "Facebook", "YouTube"] as const
+// Channels offered in the UI. Instagram is supported by the server code but switched off here.
+export const visibleChannels = ["Facebook", "YouTube"] as const satisfies readonly (typeof channels)[number][]
 export type Channel = (typeof channels)[number]
 export const audience = z.enum(["general", "kids", "unset"])
 export const assetSchema = z.object({
@@ -65,7 +67,7 @@ export const defaults: Rule = {
   topics: "Start with one small step\nMake time for a walk\nCelebrate a little win",
   time: "09:00",
   zone,
-  channels: [...channels],
+  channels: [...visibleChannels],
   ai: false,
   live: false,
   accounts: {},

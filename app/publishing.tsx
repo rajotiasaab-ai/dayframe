@@ -18,7 +18,7 @@ import {
   Post,
   Rule,
   Sound,
-  channels,
+  visibleChannels as channels,
   when,
   localTime,
   timeValue,
@@ -183,7 +183,10 @@ export function Automation({
     <main className="flow">
       <section className="panel block">
         <div className="row">
-          <h2>Posting mode</h2>
+          <div>
+            <span className="section-kicker">Schedule Manager</span>
+            <h2>Posting mode</h2>
+          </div>
           <span className="tag">Current · {data.rule.mode}</span>
         </div>
         <div className="mode-grid">
@@ -256,7 +259,7 @@ export function Automation({
           <p>
             {value.ai
               ? "Each prompt goes to OpenAI to write three scenes and a caption. API usage may incur charges."
-              : "Enter one line per day. Dayframe cycles through them, adding opening and closing scenes. Set OPENAI_API_KEY to enable AI writing."}
+              : "Enter one line per day. SocialFlow cycles through them, adding opening and closing scenes. Set OPENAI_API_KEY to enable AI writing."}
           </p>
           <label>
             Hashtags
@@ -317,7 +320,7 @@ export function Automation({
                   ? "Browser mode runs daily rehearsals while this tab is open, with no database or storage required."
                   : data.setup.cloudRender
                     ? "The server prepares one edition per day, up to an hour early."
-                    : "The backend generates each daily edition up to an hour early; open Dayframe in your browser to render the MP4.")
+                    : "The backend generates each daily edition up to an hour early; open SocialFlow in your browser to render the MP4.")
               : "Manual mode keeps the daily routine off. You can still run a test."}
           </p>
           <button className="btn primary" disabled={busy || !value.channels.length}>

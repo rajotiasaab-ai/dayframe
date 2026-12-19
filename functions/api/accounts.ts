@@ -23,12 +23,6 @@ async function summary(request: Request, env: Env) {
   if (youtube) accounts.YouTube = { id: youtube.id, name: youtube.name }
   if (page) {
     accounts.Facebook = { id: page.id, name: page.name }
-    if (page.ig) {
-      accounts.Instagram = {
-        id: page.ig.id,
-        name: page.ig.username ? "@" + page.ig.username : "Instagram (" + page.name + ")",
-      }
-    }
   }
   const pages: Account[] =
     meta && !page ? meta.pages.map((p) => ({ id: p.id, name: p.name })) : []
@@ -38,7 +32,7 @@ async function summary(request: Request, env: Env) {
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) =>
   jsonResponse(await summary(request, env))
 
-// Select which Facebook Page (and its Instagram account) to use.
+// Select which Facebook Page to use.
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const body = (await request.json().catch(() => null)) as { action?: string; id?: string } | null
   const meta = await readMeta(request, env)

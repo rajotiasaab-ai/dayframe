@@ -88,7 +88,6 @@ export type MetaPage = {
   id: string
   name: string
   token: string
-  ig?: { id: string; username?: string }
 }
 export type MetaConnection = { pages: MetaPage[]; selected?: string }
 

@@ -187,7 +187,7 @@ export function GeminiInbox({ data, go, run, visible, show }: Props) {
         <div>
           <h2>From Gemini to your post queue</h2>
           <p>
-            Save videos from Gemini chat to one dedicated folder. Keep Dayframe open to pick up new files
+            Save videos from Gemini chat to one dedicated folder. Keep SocialFlow open to pick up new files
             automatically. No access to your Gemini chats is needed.
           </p>
         </div>
@@ -210,7 +210,7 @@ export function GeminiInbox({ data, go, run, visible, show }: Props) {
             </button>
           ) : (
             <p className="hint">
-              For folder access, open Dayframe in desktop Chrome or Edge. You can still import individual
+              For folder access, open SocialFlow in desktop Chrome or Edge. You can still import individual
               videos below.
             </p>
           )}

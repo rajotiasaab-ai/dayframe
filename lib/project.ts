@@ -13,7 +13,7 @@ export type Scene = {
   motion: (typeof motions)[number]
   duration: number
 }
-export const platforms = ["Instagram", "Facebook", "YouTube"]
+export const platforms = ["Facebook", "YouTube"]
 export type Plan = { date: string; time: string; channels: string[]; caption: string }
 export type Project = { id: string; title: string; ratio: Ratio; scenes: Scene[]; plan?: Plan }
 export const maxScenes = 12

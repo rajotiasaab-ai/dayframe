@@ -25,7 +25,7 @@ import { canRenderInBrowser, renderProjectToMp4 } from "../lib/browser-render"
 import { isBrowserDeskMode } from "../lib/browser-desk"
 import { Picture, Studio, timestamp } from "./studio"
 
-import { menu, Tab, useDesk, Accounts, Dashboard, Library, Queue } from "./social"
+import { menu, Tab, useDesk, Accounts, Dashboard, Library, Queue, SettingsView } from "./social"
 import { Automation, Compose, Details, SoundPicker } from "./publishing"
 import { Job, Sound, localTime } from "../lib/workflow"
 import { GeminiInbox } from "./gemini"
@@ -42,36 +42,30 @@ const blankPlan = (date = today()): Plan => ({
 function Logo() {
   return (
     <span className="logo">
-      <svg width="38" height="38" viewBox="0 0 42 42" fill="none" aria-hidden>
-        <rect x="2" y="7" width="30" height="32" rx="9" transform="rotate(-10 17 23)" fill="#ffad76" />
-        <rect x="8" y="3" width="32" height="34" rx="10" fill="#ff6045" />
-        <path fill="white" d="M19 13q0-2 2-1l11 7q1.5 1 0 2l-11 7q-2 1-2-1z" />
+      <svg width="34" height="34" viewBox="0 0 40 40" fill="none" aria-hidden>
+        <rect width="40" height="40" rx="10" fill="#1e293b" />
+        <rect x="4" y="29" width="11" height="4" rx="2" fill="#475569" />
+        <rect x="15" y="29" width="10" height="4" rx="2" fill="#2563eb" />
+        <rect x="25" y="29" width="11" height="4" rx="2" fill="#14b8a6" />
+        <path
+          d="M14 9.5Q12 8.5 12 11v12.5Q12 26 14.5 24.7L27.2 18.4Q29.2 17.3 27.2 16.1Z"
+          fill="#ffffff"
+        />
+        <path d="M21 12.7L27.2 16.1Q29.2 17.3 27.2 18.4L21 21.5Z" fill="#2dd4bf" />
       </svg>
-      Dayframe
+      <span className="logo-text">
+        <strong>SOCIALFLOW</strong>
+        <small>YOUTUBE + FACEBOOK</small>
+      </span>
     </span>
   )
 }
 
 function Avatar() {
   return (
-    <svg aria-hidden width="36" height="36" viewBox="0 0 40 40">
-      <circle cx="20" cy="20" r="20" fill="#ffdfb1" />
-      <path fill="#413249" d="M8 36Q10 29 19 29Q29 28 33 35Q21 45 8 36" />
-      <path fill="#db7f55" d="M15 26v6q5 4 9-1v-7" />
-      <path fill="#ffaf73" d="M11 17Q12 8 24 10Q31 11 30 22Q30 32 19 29Q12 28 11 17" />
-      <path
-        fill="#302435"
-        d="M12 25Q4 17 10 12Q10 7 17 8Q23 3 27 8Q34 8 31 15Q26 18 20 14Q20 18 16 18L15 23Z"
-      />
-      <circle cx="13" cy="22" r="3" fill="#ffaf73" />
-      <path
-        d="M21 20v1m6-1v1m-5 4q2 2 4-1"
-        strokeWidth="1.5"
-        stroke="#332335"
-        strokeLinecap="round"
-        fill="none"
-      />
-    </svg>
+    <span className="profile-badge" aria-hidden>
+      SF
+    </span>
   )
 }
 
@@ -347,7 +341,7 @@ export default function Home() {
       )}
       <aside>
         <div className="side-heading">
-          <button className="home-logo" aria-label="Dayframe home" onClick={() => go("Dashboard")}>
+          <button className="home-logo" aria-label="SocialFlow home" onClick={() => go("Dashboard")}>
             <Logo />
           </button>
           <button
@@ -361,9 +355,9 @@ export default function Home() {
         <nav>
           {menu.map(([name, Icon], i) => (
             <div key={name}>
-              {[0, 4, 9].includes(i) && (
+              {[0, 7, 11].includes(i) && (
                 <div className="group-name">
-                  {i === 0 ? "Workspace" : i === 4 ? "Publishing" : "Manage"}
+                  {i === 0 ? "Publishing" : i === 7 ? "Studio & Tools" : "System"}
                 </div>
               )}
               <button
@@ -454,6 +448,7 @@ export default function Home() {
           ) : (
             <>
               <div className="page-title">
+                <span className="page-eyebrow">SOCIALFLOW / PROJECT BLUEPRINT</span>
                 <h1>{tab === "Compose" ? "Prepare post" : tab}</h1>
                 {tab === "Dashboard" && (
                   <p>
@@ -518,6 +513,7 @@ export default function Home() {
         {data && <GeminiInbox visible={tab === "Gemini inbox"} data={data} run={run} go={go} show={show} />}
         {data && tab === "Google Drive" && <DriveInbox data={data} go={go} />}
         {data && tab === "Accounts" && <Accounts data={data} run={run} go={go} />}
+        {data && tab === "Settings" && <SettingsView data={data} projects={projects} go={go} />}
         {data && tab === "Compose" && (
           <Compose
             project={project}
@@ -812,9 +808,18 @@ export default function Home() {
           </p>
           <p>
             {isBrowserDeskMode()
-              ? "This Cloudflare Pages deployment uses browser-local storage (no D1 database or R2 bucket). Projects, media, and rehearsals stay on this device. The calendar uses India Standard Time."
+              ? "This Cloudflare Pages deployment uses browser-local storage for Studio items and encrypted cookies + D1 for Drive automation. The calendar uses India Standard Time."
               : "Media, connections and the queue are stored on the backend. Scheduled posts run automatically even when this browser is closed. The calendar uses India Standard Time."}
           </p>
+          <button
+            className="btn primary"
+            onClick={() => {
+              close()
+              go("Settings")
+            }}
+          >
+            Open Settings
+          </button>
         </Dialog>
       )}
       {modal === "export" && (

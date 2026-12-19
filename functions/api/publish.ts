@@ -104,9 +104,8 @@ export async function meta(
   page: MetaPage | undefined,
   query: URLSearchParams,
   size: number,
-  channel: "Facebook" | "Instagram" = "Facebook",
 ): Promise<Outcome> {
-  const target = channel === "Facebook" ? page?.id : page?.ig?.id
+  const target = page?.id
   if (!page || !target || target !== query.get("account")) {
     throw new Failure("Account changed or disconnected. Reconnect the original account.")
   }
@@ -116,9 +115,6 @@ export async function meta(
   const photo = query.get("photo") === "1"
 
   if (photo) {
-    if (channel === "Instagram") {
-      throw new Failure("Instagram photos need a public image address. Use a video or the full server.")
-    }
     const body = new FormData()
     body.append("source", new Blob([await request.arrayBuffer()], { type: "image/jpeg" }), "photo.jpg")
     body.append("message", caption)
@@ -132,12 +128,9 @@ export async function meta(
     }
   }
 
-  const session =
-    channel === "Instagram"
-      ? await metaForm(base + "/media", { caption, upload_type: "resumable", media_type: "REELS" }, page.token)
-      : await metaForm(base + "/video_reels", { upload_phase: "start" }, page.token)
-  const id = String(channel === "Instagram" ? session.id : session.video_id)
-  const uri = String(channel === "Instagram" ? session.uri : session.upload_url)
+  const session = await metaForm(base + "/video_reels", { upload_phase: "start" }, page.token)
+  const id = String(session.video_id)
+  const uri = String(session.upload_url)
   if (!id || !uri.startsWith("https://rupload.facebook.com/")) {
     throw new Failure("The platform did not create an upload session.")
   }
@@ -156,20 +149,17 @@ export async function meta(
   })
   await graphJson(upload)
 
-  if (channel === "Facebook") {
-    await metaForm(
-      base + "/video_reels",
-      {
-        upload_phase: "finish",
-        video_id: id,
-        description: caption,
-        title: (query.get("title") || "").slice(0, 100),
-        video_state: "PUBLISHED",
-      },
-      page.token,
-    )
-  }
-  // Instagram: the client polls /api/inspect, which publishes once processing is FINISHED.
+  await metaForm(
+    base + "/video_reels",
+    {
+      upload_phase: "finish",
+      video_id: id,
+      description: caption,
+      title: (query.get("title") || "").slice(0, 100),
+      video_state: "PUBLISHED",
+    },
+    page.token,
+  )
   return { status: "Processing", remote: id }
 }
 
@@ -180,7 +170,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const query = url.searchParams
   const channel = query.get("channel")
   const size = Number(request.headers.get("content-length"))
-  if (!["YouTube", "Facebook", "Instagram"].includes(channel || "") || !(size > 0)) {
+  if (!["YouTube", "Facebook"].includes(channel || "") || !(size > 0)) {
     return out({ status: "Failed", message: "Invalid publish request." }, 400)
   }
   if (size > 90 * 1024 * 1024) {
@@ -193,14 +183,14 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     const outcome =
       channel === "YouTube"
         ? await youtube(request, env, query, size, await readYouTube(request, env))
-        : await meta(request, env, selectedPage(await readMeta(request, env)), query, size, channel as "Facebook" | "Instagram")
+        : await meta(request, env, selectedPage(await readMeta(request, env)), query, size)
     return out(outcome)
   } catch (e) {
     return out({ status: "Failed", message: e instanceof Failure ? e.message : "Upload interrupted. Check the connection." })
   }
 }
 
-// Status check. For Instagram this also performs the final publish once the container is FINISHED.
+// Status check for uploaded videos.
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const query = new URL(request.url).searchParams
   const channel = query.get("channel")
@@ -230,22 +220,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     if (!page) throw new Failure("Reconnect Facebook.")
     const graph = graphBase(env)
     const headers = { Authorization: "Bearer " + page.token }
-    if (channel === "Instagram") {
-      const check = await graphJson(await fetch(graph + "/" + remote + "?fields=status_code", { headers }))
-      if (check.status_code === "FINISHED") {
-        const igId = page.ig?.id
-        if (!igId) throw new Failure("Reconnect Instagram.")
-        const published = await metaForm(graph + "/" + igId + "/media_publish", { creation_id: remote }, page.token)
-        const item = await graphJson(
-          await fetch(graph + "/" + published.id + "?fields=permalink", { headers }),
-        ).catch(() => ({}) as Record<string, any>)
-        return out({ status: "Published", remote: String(published.id), link: item.permalink })
-      }
-      if (["ERROR", "EXPIRED"].includes(check.status_code)) {
-        return out({ status: "Failed", remote, message: "Instagram could not process this file." })
-      }
-      return out({ status: "Processing", remote })
-    }
     const item = await graphJson(
       await fetch(graph + "/" + remote + "?fields=status,permalink_url", { headers }),
     )
