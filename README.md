@@ -17,6 +17,19 @@ Use Node.js 26, npm and FFmpeg with ffprobe, H.264 and the flite filter on your 
 3. Choose **Manual** for individual posts, **Review** for daily videos requiring approval, or **Automatic** for a daily run without further approval. Rehearsal is the initial delivery setting. Select a time, zone and destinations and save the routine.
 4. For live delivery, follow [account and hosting setup](SETUP.md). After connecting accounts, explicitly select **Live** and review the final confirmation. Live automatic mode authorizes recurring public posts. Selecting **Manual** and saving stops future daily runs. Separately scheduled posts stay in the queue.
 
+## Import videos from a Gemini schedule
+
+Leave your Gemini task running. Dayframe reads a local folder you select. It cannot read Gemini chat or download its results for you.
+
+1. Create a dedicated folder such as `Gemini Videos`. Open **Gemini inbox** in desktop Chrome or Edge and choose that folder. Dayframe requests read access only.
+2. Start with **Rehearsal**. Click **Start watching**, then save a new MP4 from Gemini to the folder. Check **Recent imports** and **Post queue**. No social account is needed for this test.
+3. For public posting, stop watching and connect your YouTube channel and Facebook Page under **Accounts**. See [account setup](SETUP.md). Select destinations, choose approval or automatic publishing, and set the YouTube audience and synthetic media disclosure as appropriate.
+4. Choose **On arrival** or the next occurrence of a time in IST. Multiple videos can share a release time. The filename supplies the title. Add `{title}` to the caption template to include it. Select **Start watching** and confirm the destinations. Approval mode waits for you to approve each post in **Post queue**.
+
+Keep the computer awake and the tab open for folder monitoring and Cloudflare publishing. The Cloudflare build stores the queue and videos in that browser. After a reload, select your folder and settings again. **Stop watching** leaves queued posts intact. Cancel those separately in **Post queue**.
+
+Dayframe picks up new or modified MP4s in the selected folder, skipping subfolders and files already present when watching starts. Use **Import existing MP4** for a missed file or a video you rehearsed before switching to live delivery. Identical files already in the queue are skipped even if renamed. Rehearsals and live posts are tracked separately. Use H.264 MP4 files up to 90 MB. With Facebook selected, Dayframe requires vertical 9:16 videos from 3 to 60 seconds.
+
 ## Create individual posts
 
 1. Select **New video**. Choose a blank video or copy an existing project. Copies get their own scenes and start without a posting plan.
@@ -33,6 +46,7 @@ Studio projects and draft reminders live in this browser. Clearing site data rem
 ## Development
 
 - `npm.cmd run check` checks TypeScript.
+- `npm.cmd run build:pages` followed by `npm.cmd run test:gemini` checks the inbox with Chrome, FFmpeg, a sandbox folder and simulated social accounts.
 - `npm.cmd test` runs Playwright against the running server using Chrome and ffprobe. Tests use isolated browser profiles.
 - `npm.cmd run test:worker` checks daily generation, account validation and retry handling with simulated provider responses.
 - `npm.cmd run build` builds the production app. Run `npm.cmd start` to serve it after stopping the development server.

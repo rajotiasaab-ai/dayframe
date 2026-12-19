@@ -58,6 +58,12 @@ function initial(input: Post): Job {
 export function submit(value: unknown) {
   const input = post.parse(value)
   requireConnections(input)
+  if (input.geminiHash) {
+    const duplicate = all<Job>("job").some(
+      (j) => j.geminiHash === input.geminiHash && j.live === input.live && j.state !== "Cancelled",
+    )
+    check(!duplicate, "This Gemini video is already in the post queue.")
+  }
   const j = initial(input)
   if (j.asset) {
     const asset = get<Asset>("asset", j.asset)

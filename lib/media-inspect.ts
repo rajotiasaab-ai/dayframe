@@ -237,6 +237,19 @@ export async function inspectMp4FromRanges(
   return parseMoov(moovBytes)
 }
 
+// A fast-start MP4 can have readable metadata before the download has finished.
+export function checkMp4Download(bytes: Uint8Array) {
+  let hasMedia = false
+  let offset = 0
+  while (offset < bytes.length) {
+    const box = parseBoxHeader(bytes, offset, bytes.length)
+    if (!box || box.end > bytes.length) throw new Error("Incomplete MP4. Finish downloading and retry.")
+    if (box.type === "mdat" && box.size > box.headerSize) hasMedia = true
+    offset = box.end
+  }
+  if (!hasMedia) throw new Error("Missing MP4 media data. Finish downloading and retry.")
+}
+
 export async function inspectMp4Buffer(bytes: Uint8Array): Promise<VideoProbe> {
   return inspectMp4FromRanges(bytes.length, async (offset, length) =>
     bytes.subarray(offset, offset + length),

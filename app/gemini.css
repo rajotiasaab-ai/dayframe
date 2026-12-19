@@ -1,0 +1,91 @@
+.inbox .intro-inbox {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(105deg, #fff4e9, #fffaf5);
+  border-color: #f4e2d3;
+}
+.intro-inbox > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: white;
+  border-radius: 16px;
+  width: 54px;
+  height: 54px;
+  color: var(--deep);
+}
+.intro-inbox p {
+  margin-top: 5px;
+  color: #745748;
+}
+.inbox .stack {
+  align-items: stretch;
+}
+.inbox fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.inbox fieldset:disabled {
+  opacity: 0.8;
+}
+.inbox select,
+.inbox input[type="time"] {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  font-weight: 450;
+}
+.inbox .stack,
+.inbox fieldset label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inbox .pick-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px dashed #f3a990;
+  border-radius: 14px;
+  padding: 32px 12px;
+  background: #fff9f5;
+}
+.inbox .pick-folder:hover:not(:disabled) {
+  background: var(--blush);
+}
+.pick-folder svg {
+  color: var(--deep);
+}
+.pick-folder strong {
+  max-width: 100%;
+  font-size: 16px;
+}
+.pick-folder small {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 450;
+}
+.inbox .inbox-log {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.inbox input[hidden] {
+  display: none;
+}
+.inbox p[role="alert"] {
+  color: #b02e25;
+}
+@media (max-width: 520px) {
+  .intro-inbox > span {
+    display: none;
+  }
+  .inbox .destination {
+    flex-wrap: wrap;
+  }
+}

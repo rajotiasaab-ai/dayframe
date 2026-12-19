@@ -28,6 +28,7 @@ import { Picture, Studio, timestamp } from "./studio"
 import { menu, Tab, useDesk, Accounts, Dashboard, Library, Queue } from "./social"
 import { Automation, Compose, Details, SoundPicker } from "./publishing"
 import { Job, Sound, localTime } from "../lib/workflow"
+import { GeminiInbox } from "./gemini"
 const storage = "dayframe-workspace-v1"
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date())
 const blankPlan = (date = today()): Plan => ({
@@ -357,7 +358,7 @@ export default function Home() {
         <nav>
           {menu.map(([name, Icon], i) => (
             <div key={name}>
-              {[0, 4, 7].includes(i) && (
+              {[0, 4, 8].includes(i) && (
                 <div className="group-name">
                   {i === 0 ? "Workspace" : i === 4 ? "Publishing" : "Manage"}
                 </div>
@@ -511,6 +512,7 @@ export default function Home() {
           <Dashboard data={data} go={go} projects={projects} project={project} show={show} />
         )}
         {data && tab === "Automation" && <Automation data={data} run={run} busy={busy} go={go} />}
+        {data && <GeminiInbox visible={tab === "Gemini inbox"} data={data} run={run} go={go} show={show} />}
         {data && tab === "Accounts" && <Accounts data={data} run={run} go={go} />}
         {data && tab === "Compose" && (
           <Compose

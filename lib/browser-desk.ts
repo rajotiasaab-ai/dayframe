@@ -448,11 +448,23 @@ export async function browserDispatch(input: Record<string, unknown>): Promise<W
     }
     case "submit": {
       const parsed = post.parse(input.post)
+      if (
+        parsed.geminiHash &&
+        state.jobs.some(
+          (j) => j.geminiHash === parsed.geminiHash && j.live === parsed.live && j.state !== "Cancelled",
+        )
+      ) {
+        throw new Error("This Gemini video is already in the post queue.")
+      }
       const connected = liveState().accounts
       if (parsed.live) {
         for (const c of parsed.channels) {
           if (!connected[c]) throw new Error("Connect " + c + " under Accounts before posting live.")
+          if (parsed.geminiHash && parsed.accounts[c] !== connected[c]?.id)
+            throw new Error("Account changed. Confirm the destination again.")
         }
+        if (parsed.geminiHash && parsed.channels.includes("YouTube") && parsed.audience === "unset")
+          throw new Error("Select the YouTube audience.")
       }
       const j = createInitialJob({
         ...parsed,
@@ -662,13 +674,24 @@ async function publishOne(id: string) {
 export async function runBrowserLiveJobs(): Promise<Workspace | undefined> {
   const todo = readState().jobs.filter((j) => j.live && j.state === "Sending" && !liveActive.has(j.id))
   if (!todo.length) return undefined
+  let sent = false
   for (const job of todo) {
     liveActive.add(job.id)
     try {
-      await publishOne(job.id)
+      // Other tabs share the same queue. Only one may send this job.
+      if (job.geminiHash && navigator.locks) {
+        await navigator.locks.request("dayframe-send-" + job.id, { ifAvailable: true }, async lock => {
+          if (!lock || readState().jobs.find(j => j.id === job.id)?.state !== "Sending") return
+          await publishOne(job.id)
+          sent = true
+        })
+      } else {
+        await publishOne(job.id)
+        sent = true
+      }
     } finally {
       liveActive.delete(job.id)
     }
   }
-  return toWorkspace(readState())
+  return sent ? toWorkspace(readState()) : undefined
 }

@@ -80,6 +80,7 @@ export const post = delivery
     overrides: z.record(z.string(), z.string().max(2000)).optional(),
     video: movie.optional(),
     asset: z.uuid().optional(),
+    geminiHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
     at: z.int().nonnegative(),
     review: z.boolean(),
   })

@@ -12,6 +12,7 @@
     "deploy:pages": "node scripts/build-pages.mjs && wrangler pages deploy out --project-name dayframe",
     "test": "node --test tests/studio.test.mjs",
     "test:publishing": "node --test tests/publishing.test.mjs",
+    "test:gemini": "node --test tests/gemini.test.mjs",
     "test:worker": "tsx --test tests/worker.test.ts",
     "configure": "node scripts/configure.mjs"
   },
