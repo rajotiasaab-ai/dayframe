@@ -981,6 +981,23 @@ a.btn.primary {
   margin-top: 16px;
   gap: 12px;
 }
+.mode-grid.source-grid {
+  grid-template-columns: repeat(2, 1fr);
+}
+.source-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--teal-soft);
+  color: var(--teal);
+  border: 1px solid var(--teal-line);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
 .mode-grid button {
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -1328,6 +1345,7 @@ details label {
 @media (max-width: 680px) {
   .shell .home-grid,
   .mode-grid,
+  .mode-grid.source-grid,
   .shell .workspace {
     grid-template-columns: 1fr;
   }

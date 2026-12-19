@@ -3,9 +3,11 @@ import {
   CalendarClock,
   Check,
   CheckCheck,
+  Clapperboard,
   Download,
   ExternalLink,
   FlaskConical,
+  HardDrive,
   Play,
   Send,
   Settings2,
@@ -26,6 +28,7 @@ import {
   pending,
 } from "../lib/workflow"
 import { Brand, Go, MediaPreview, Run, useMediaUrl } from "./social"
+import { DriveInbox } from "./drive"
 import { Picture } from "./studio"
 import { canRenderInBrowser, renderAndUploadJob, renderProjectToMp4 } from "../lib/browser-render"
 import { isBrowserDeskMode, saveBrowserRenderedJob } from "../lib/browser-desk"
@@ -153,6 +156,9 @@ export function Automation({
   go: Go
   busy: boolean
 }) {
+  const [source, setSource] = useState<"drive" | "studio">(
+    isBrowserDeskMode() ? "drive" : "studio",
+  )
   const [value, set] = useState<Rule>(data.rule)
   const [saved, setSaved] = useState(false)
   function change(patch: Partial<Rule>) {
@@ -184,11 +190,58 @@ export function Automation({
       <section className="panel block">
         <div className="row">
           <div>
-            <span className="section-kicker">Schedule Manager</span>
-            <h2>Posting mode</h2>
+            <span className="section-kicker">Video Source</span>
+            <h2>Automation source</h2>
           </div>
-          <span className="tag">Current · {data.rule.mode}</span>
+          <span className={"tag " + (source === "drive" ? "Finished" : "")}>
+            {source === "drive" ? "Google Drive" : "Studio generator"}
+          </span>
         </div>
+        <div className="mode-grid source-grid">
+          <button
+            type="button"
+            className={source === "drive" ? "picked" : ""}
+            aria-pressed={source === "drive"}
+            onClick={() => setSource("drive")}
+          >
+            <HardDrive size={22} />
+            <strong>
+              Google Drive folder <span className="source-pill">Recommended</span>
+            </strong>
+            <p>
+              Automatically pull MP4 videos from your Google Drive folder and upload daily to
+              Facebook Pages and YouTube Channels even when this browser is closed.
+            </p>
+            {source === "drive" && <Check size={17} />}
+          </button>
+          <button
+            type="button"
+            className={source === "studio" ? "picked" : ""}
+            aria-pressed={source === "studio"}
+            onClick={() => setSource("studio")}
+          >
+            <Clapperboard size={22} />
+            <strong>Studio generator</strong>
+            <p>
+              Create a daily animated video locally from your own lines or an optional AI script
+              and queue rehearsals or scheduled posts.
+            </p>
+            {source === "studio" && <Check size={17} />}
+          </button>
+        </div>
+      </section>
+      {source === "drive" ? (
+        <DriveInbox data={data} go={go} embedded />
+      ) : (
+        <>
+          <section className="panel block">
+            <div className="row">
+              <div>
+                <span className="section-kicker">Schedule Manager</span>
+                <h2>Posting mode</h2>
+              </div>
+              <span className="tag">Current · {data.rule.mode}</span>
+            </div>
         <div className="mode-grid">
           {(
             [
@@ -334,6 +387,8 @@ export function Automation({
           )}
         </section>
       </form>
+        </>
+      )}
     </main>
   )
 }

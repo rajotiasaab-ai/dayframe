@@ -6,7 +6,15 @@ import type { Workspace } from "../lib/workflow"
 import { Brand, type Go } from "./social"
 import "./drive.css"
 
-export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
+export function DriveInbox({
+  data,
+  go,
+  embedded = false,
+}: {
+  data: Workspace
+  go: Go
+  embedded?: boolean
+}) {
   const [state, setState] = useState<DriveStatus>()
   const [link, setLink] = useState("")
   const [preview, show] = useState("")
@@ -53,12 +61,23 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
   useEffect(() => {
     if (isBrowserDeskMode()) void load()
   }, [])
-  if (!isBrowserDeskMode())
-    return (
-      <main className="panel block">
-        Open the Cloudflare Pages deployment to use the Google Drive scheduler.
-      </main>
+  if (!isBrowserDeskMode()) {
+    const notice = (
+      <div className="panel block stack">
+        <div>
+          <span className="section-kicker">Google Drive Automation</span>
+          <h2>Cloudflare Pages required for Drive scheduling</h2>
+        </div>
+        <p>
+          Open the Cloudflare Pages deployment to connect Google Drive, pick a folder, and schedule automatic daily uploads to YouTube and Facebook.
+        </p>
+        <div className="folder-tree" aria-label="Recommended Google Drive folder structure">
+          {`Google Drive/\n└── SocialFlow/\n    └── Videos/\n        ├── video-01.mp4\n        ├── video-02.mp4\n        └── video-05.mp4`}
+        </div>
+      </div>
     )
+    return embedded ? notice : <main className="flow drive inbox">{notice}</main>
+  }
   function enable() {
     if (!state?.folder || !yt || !fb || !audience || !time) return
     if (
@@ -86,8 +105,9 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
       confirm: true,
     })
   }
+  const Root = embedded ? "div" : "main"
   return (
-    <main className="flow drive inbox">
+    <Root className="flow drive inbox">
       <section className="panel block intro-inbox">
         <span>
           <Cloud size={26} />
@@ -154,8 +174,7 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
             </>
           )}
           <div className="hint">
-            Keep only videos you want published in this folder. Use H.264 MP4s up to 90 MB, vertical
-            9:16, lasting 3–60 seconds. Subfolders are skipped.
+            Upload H.264 MP4s (up to 90 MB, vertical 9:16, 3–60 seconds) into this Google Drive folder and click Refresh. SocialFlow uses read-only Drive access to upload them automatically to YouTube and Facebook. Subfolders are skipped.
           </div>
           {!state?.folder && (
             <div className="folder-tree" aria-label="Recommended Google Drive folder structure">
@@ -330,6 +349,6 @@ export function DriveInbox({ data, go }: { data: Workspace; go: Go }) {
           </div>
         )}
       </section>
-    </main>
+    </Root>
   )
 }
