@@ -1,3 +1,4 @@
+import { pauseDrive } from "../_lib/drive"
 import {
   cookie,
   jsonResponse,
@@ -55,6 +56,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 }
 
 export const onRequestDelete: PagesFunction<Env> = async ({ request, env }) => {
+  if (request.headers.get("origin") !== new URL(request.url).origin) return new Response(null, { status: 403 })
+  await pauseDrive(env)
   const channel = new URL(request.url).searchParams.get("channel")
   const clearCookie = channel === "YouTube" ? "dayframe_yt" : "dayframe_meta"
   const cleared = new Request(request.url, {

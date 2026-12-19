@@ -64,6 +64,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
   const client_id = envString(env, google ? "GOOGLE_CLIENT_ID" : "META_APP_ID")!
   const stateCookie = "dayframe_oauth_" + provider
   const search = url.searchParams
+  const driveScope = "https://www.googleapis.com/auth/drive.readonly"
 
   if (!search.has("code") && !search.has("error") && !search.has("state")) {
     const state = random(32)
@@ -82,6 +83,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
     if (google) {
       query.scope =
         "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+      if (search.get("drive") === "1") query.scope = driveScope
       query.code_challenge_method = "S256"
       query.code_challenge = await sha256Url(verifier)
       query.access_type = "offline"
@@ -94,12 +96,13 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
     const response = new Response(null, { status: 302 })
     response.headers.set("Location", auth.toString())
     response.headers.set("Cache-Control", "no-store")
-    response.headers.append("Set-Cookie", cookie(stateCookie, state + "." + verifier, 600, "/api/connect"))
+    const flow = query.scope === driveScope ? ".drive" : ""
+    response.headers.append("Set-Cookie", cookie(stateCookie, state + "." + verifier + flow, 600, "/api/connect"))
     return response
   }
 
   const clear = cookie(stateCookie, "", 0, "/api/connect")
-  const [expected, verifier] = (readCookie(request, stateCookie) || "").split(".")
+  const [expected, verifier, flow] = (readCookie(request, stateCookie) || "").split(".")
   const code = search.get("code")
   try {
     if (!expected || expected !== search.get("state") || !code) throw new Error("Authorization expired.")
@@ -113,6 +116,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
         code_verifier: verifier,
       })
       if (!data.refresh_token) throw new Error("Allow offline access.")
+      if (flow === "drive") {
+        if (!data.scope?.split(" ").includes(driveScope)) throw new Error("Drive permission required.")
+        const sealed = await seal(env, { driveRefresh: data.refresh_token })
+        return done(origin, "drive", [cookie("dayframe_drive", sealed, SIXTY_DAYS), clear])
+      }
       const channels = await getJson(
         "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
         data.access_token,
@@ -160,6 +168,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
       clear,
     ])
   } catch {
-    return done(origin, "failed", [clear])
+    return done(origin, flow === "drive" ? "drive_failed" : "failed", [clear])
   }
 }

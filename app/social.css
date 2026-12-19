@@ -699,7 +699,7 @@ details label {
     padding-right: 0;
   }
   .compact nav > div:nth-child(5),
-  .compact nav > div:nth-child(9) {
+  .compact nav > div:nth-child(10) {
     border-top: 1px solid var(--line);
     padding-top: 16px;
     margin-top: 16px;

@@ -17,6 +17,17 @@ Use Node.js 26, npm and FFmpeg with ffprobe, H.264 and the flite filter on your 
 3. Choose **Manual** for individual posts, **Review** for daily videos requiring approval, or **Automatic** for a daily run without further approval. Rehearsal is the initial delivery setting. Select a time, zone and destinations and save the routine.
 4. For live delivery, follow [account and hosting setup](SETUP.md). After connecting accounts, explicitly select **Live** and review the final confirmation. Live automatic mode authorizes recurring public posts. Selecting **Manual** and saving stops future daily runs. Separately scheduled posts stay in the queue.
 
+## Schedule a Google Drive folder on Cloudflare
+
+1. In the production site, open **Google Drive** and connect the account with access to your folder. The separate Google permission is read-only across Drive. Dayframe lists direct MP4 children of the configured folder. Keep the folder private. A default folder can be set through the Cloudflare Pages secret `DAYFRAME_DRIVE_FOLDER`. Otherwise paste the folder URL and select **Load folder**.
+2. Click a file to preview it. The oldest eligible video by Google Drive creation time is marked **Next up**. Include only videos you want to post. Use H.264 MP4s up to 90 MB in portrait 9:16 format, 3–60 seconds long. Drive must finish processing the video metadata. Dayframe skips empty days and subfolders.
+3. Under **Accounts**, connect YouTube and select a Facebook Page. Return to **Google Drive**. Choose a daily time in IST, the audience, the synthetic content disclosure and a caption template. Confirm **Enable daily posting** only when you are ready for public posts. The schedule covers both existing and future videos. Avoid running the Gemini inbox on the same videos.
+4. You may close the browser. The cloud schedule uses encrypted saved connections for the selected accounts. **Pause daily posting** removes that schedule. Disconnecting a social account also pauses it. In-progress uploads can still finish. Pause before switching accounts. Refresh the Drive view to see recent results. Reconnect if permissions expire.
+
+The Drive schedule has its own history. Dayframe reserves each file ID and content checksum before uploading, including when confirmation fails. Check both platforms before manually posting an unconfirmed result. A submitted video may still be processing. The daily check skips runs delayed more than 15 minutes.
+
+For a new deployment, enable the Google Drive API in the Google Cloud project used for YouTube. Configure the read-only Drive scope and authorized users. The callback is the same `/api/connect/google` URL. Configure the existing Pages secrets, including owner protection. Create a dedicated D1 database, set its binding in `wrangler.jsonc` (production only) and `workers/drive/wrangler.jsonc`, and set the worker's SITE to your production origin. Apply `workers/drive/schema.sql` with Wrangler D1 and deploy the Pages site and the clock separately. Run `npx wrangler deploy --config workers/drive/wrangler.jsonc` after clock changes. The clock has no public route. Once per minute it checks for a due schedule, then issues a single-use ticket to the Pages function. Scheduling is off until explicitly enabled.
+
 ## Import videos from a Gemini schedule
 
 Leave your Gemini task running. Dayframe reads a local folder you select. It cannot read Gemini chat or download its results for you.
@@ -46,6 +57,7 @@ Studio projects and draft reminders live in this browser. Clearing site data rem
 ## Development
 
 - `npm.cmd run check` checks TypeScript.
+- `npm.cmd run build:pages` followed by `npm.cmd run test:drive` tests the Drive UI and cloud schedule using Chrome, an in-memory database, and mock providers.
 - `npm.cmd run build:pages` followed by `npm.cmd run test:gemini` checks the inbox with Chrome, FFmpeg, a sandbox folder and simulated social accounts.
 - `npm.cmd test` runs Playwright against the running server using Chrome and ffprobe. Tests use isolated browser profiles.
 - `npm.cmd run test:worker` checks daily generation, account validation and retry handling with simulated provider responses.

@@ -2,5 +2,16 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "dayframe",
   "compatibility_date": "2026-12-18",
-  "pages_build_output_dir": "./out"
+  "pages_build_output_dir": "./out",
+  "env": {
+    "production": {
+      "d1_databases": [
+        {
+          "binding": "DRIVE_DB",
+          "database_name": "dayframe-drive",
+          "database_id": "38a9cc85-4846-426e-84cd-98c3155f5cc2",
+        },
+      ],
+    },
+  },
 }

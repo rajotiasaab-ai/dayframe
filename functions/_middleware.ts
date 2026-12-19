@@ -1,3 +1,5 @@
+import { driveTick } from "./_lib/drive-clock"
+
 async function sha256(value: string): Promise<ArrayBuffer> {
   return await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))
 }
@@ -14,6 +16,9 @@ function getEnvString(env: Env, key: string): string | undefined {
 
 export const onRequest: PagesFunction<Env> = async (context) => {
   const { request, env } = context
+  if (new URL(request.url).pathname === "/api/drive-clock") {
+    return driveTick(request, env)
+  }
   const auth = getEnvString(env, "DAYFRAME_PASSWORD")
 
   if (auth) {

@@ -29,6 +29,7 @@ import { menu, Tab, useDesk, Accounts, Dashboard, Library, Queue } from "./socia
 import { Automation, Compose, Details, SoundPicker } from "./publishing"
 import { Job, Sound, localTime } from "../lib/workflow"
 import { GeminiInbox } from "./gemini"
+import { DriveInbox } from "./drive"
 const storage = "dayframe-workspace-v1"
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date())
 const blankPlan = (date = today()): Plan => ({
@@ -240,8 +241,10 @@ export default function Home() {
   useEffect(() => {
     const connection = new URLSearchParams(location.search).get("connection")
     if (connection) {
-      setTab("Accounts")
+      setTab(connection.startsWith("drive") ? "Google Drive" : "Accounts")
       notice(
+        connection === "drive" ? "Google Drive connected." :
+        connection === "drive_failed" ? "Google Drive sign-in failed. Check the app permissions and try again." :
         connection === "select"
           ? "Choose a Page below to finish connecting."
           : connection === "youtube"
@@ -358,7 +361,7 @@ export default function Home() {
         <nav>
           {menu.map(([name, Icon], i) => (
             <div key={name}>
-              {[0, 4, 8].includes(i) && (
+              {[0, 4, 9].includes(i) && (
                 <div className="group-name">
                   {i === 0 ? "Workspace" : i === 4 ? "Publishing" : "Manage"}
                 </div>
@@ -513,6 +516,7 @@ export default function Home() {
         )}
         {data && tab === "Automation" && <Automation data={data} run={run} busy={busy} go={go} />}
         {data && <GeminiInbox visible={tab === "Gemini inbox"} data={data} run={run} go={go} show={show} />}
+        {data && tab === "Google Drive" && <DriveInbox data={data} go={go} />}
         {data && tab === "Accounts" && <Accounts data={data} run={run} go={go} />}
         {data && tab === "Compose" && (
           <Compose

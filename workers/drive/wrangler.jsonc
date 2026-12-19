@@ -1,0 +1,16 @@
+{
+  "name": "dayframe-drive-clock",
+  "main": "clock.ts",
+  "compatibility_date": "2026-12-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": { "SITE": "https://dayframe-43q.pages.dev" },
+  "d1_databases": [
+    {
+      "binding": "DRIVE_DB",
+      "database_name": "dayframe-drive",
+      "database_id": "38a9cc85-4846-426e-84cd-98c3155f5cc2",
+    },
+  ],
+}

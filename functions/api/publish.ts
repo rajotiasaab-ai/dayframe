@@ -1,4 +1,6 @@
 import {
+  type YouTubeConnection,
+  type MetaPage,
   googleAccessToken,
   graphBase,
   jsonResponse,
@@ -36,8 +38,13 @@ async function metaForm(url: string, fields: Record<string, string>, token: stri
   )
 }
 
-async function youtube(request: Request, env: Env, query: URLSearchParams, size: number): Promise<Outcome> {
-  const connection = await readYouTube(request, env)
+export async function youtube(
+  request: Request,
+  env: Env,
+  query: URLSearchParams,
+  size: number,
+  connection: YouTubeConnection | undefined,
+): Promise<Outcome> {
   if (!connection || connection.id !== query.get("account")) {
     throw new Failure("Account changed or disconnected. Reconnect the original account.")
   }
@@ -91,14 +98,14 @@ async function youtube(request: Request, env: Env, query: URLSearchParams, size:
   return { status: "Processing", remote: data.id, link: "https://youtu.be/" + data.id }
 }
 
-async function meta(
+export async function meta(
   request: Request,
   env: Env,
-  channel: "Facebook" | "Instagram",
+  page: MetaPage | undefined,
   query: URLSearchParams,
   size: number,
+  channel: "Facebook" | "Instagram" = "Facebook",
 ): Promise<Outcome> {
-  const page = selectedPage(await readMeta(request, env))
   const target = channel === "Facebook" ? page?.id : page?.ig?.id
   if (!page || !target || target !== query.get("account")) {
     throw new Failure("Account changed or disconnected. Reconnect the original account.")
@@ -185,8 +192,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     const outcome =
       channel === "YouTube"
-        ? await youtube(request, env, query, size)
-        : await meta(request, env, channel as "Facebook" | "Instagram", query, size)
+        ? await youtube(request, env, query, size, await readYouTube(request, env))
+        : await meta(request, env, selectedPage(await readMeta(request, env)), query, size, channel as "Facebook" | "Instagram")
     return out(outcome)
   } catch (e) {
     return out({ status: "Failed", message: e instanceof Failure ? e.message : "Upload interrupted. Check the connection." })

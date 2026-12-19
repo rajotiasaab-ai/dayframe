@@ -13,6 +13,7 @@
     "test": "node --test tests/studio.test.mjs",
     "test:publishing": "node --test tests/publishing.test.mjs",
     "test:gemini": "node --test tests/gemini.test.mjs",
+    "test:drive": "tsx --test tests/drive.test.mjs",
     "test:worker": "tsx --test tests/worker.test.ts",
     "configure": "node scripts/configure.mjs"
   },
