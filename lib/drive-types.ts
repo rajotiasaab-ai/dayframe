@@ -8,6 +8,7 @@ export type DriveVideo = {
 }
 export type DrivePlan = {
   time: string
+  quantity?: number
   caption: string
   audience: "kids" | "general"
   synthetic: boolean

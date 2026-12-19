@@ -78,9 +78,15 @@ const fields =
 export async function catalog(db: D1Database, token: string, folder: Folder): Promise<Media[]> {
   const items: Media[] = []
   const history = await db
-    .prepare("SELECT file_id,fingerprint FROM drive_history WHERE file_id IS NOT NULL")
-    .all<{ file_id: string; fingerprint: string }>()
-  const used = new Set(history.results.flatMap((r) => [r.file_id, r.fingerprint]))
+    .prepare(
+      "SELECT file_id,fingerprint FROM drive_history WHERE file_id IS NOT NULL OR fingerprint IS NOT NULL",
+    )
+    .all<{ file_id: string | null; fingerprint: string | null }>()
+  const used = new Set(
+    history.results
+      .flatMap((r) => [r.file_id, r.fingerprint])
+      .filter((v): v is string => Boolean(v)),
+  )
   let pageToken = ""
   do {
     const data = await (

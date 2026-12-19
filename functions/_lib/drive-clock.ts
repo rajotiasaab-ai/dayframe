@@ -41,66 +41,96 @@ export async function driveTick(request: Request, env: Env) {
     return done()
   }
   if (now - row.due > 15 * 60 * 1000) return note("Missed time • no late upload")
+  const quantity =
+    typeof plan.quantity === "number" && Number.isInteger(plan.quantity) && plan.quantity >= 1
+      ? Math.min(plan.quantity, 25)
+      : 1
   try {
     const token = await access(env, plan.driveRefresh)
     const list = await catalog(db, token, plan.folder)
-    const file = list.find((v) => !v.reason)
-    if (!file) return note("No unused eligible MP4")
-    const title =
-      file.name
-        .replace(/\.mp4$/i, "")
-        .replace(/[<>_]+/g, " ")
-        .trim()
-        .slice(0, 100) || "Daily video"
-    // Unique day, Drive file and content checksum. Never replay an ambiguous submission.
-    const claimed = await db
-      .prepare(
-        "INSERT OR IGNORE INTO drive_history(day,file_id,fingerprint,title,youtube,facebook) SELECT ?,?,?,?,'Unconfirmed','Unconfirmed' WHERE EXISTS (SELECT 1 FROM drive_schedule WHERE generation=?) RETURNING day",
-      )
-      .bind(day, file.id, file.fingerprint, title, row.generation)
-      .first()
-    if (!claimed) return done()
-    for (const channel of ["youtube", "facebook"] as const) {
-      let status = "Check account"
-      try {
-        const video = await download(token, plan.folder, file.id, file.fingerprint)
-        const active = await db
-          .prepare("SELECT id FROM drive_schedule WHERE generation=?")
-          .bind(row.generation)
-          .first()
-        if (!active) {
-          await video.body?.cancel()
-          break
-        }
-        const params = new URLSearchParams({
-          title,
-          caption: plan.caption.replaceAll("{title}", () => title).slice(0, 2000),
-          kids: plan.audience === "kids" ? "1" : "0",
-          synthetic: plan.synthetic ? "1" : "0",
-          account: plan[channel].id,
-        })
-        if (!video.body) throw new Error("Empty video")
-        // Workers infers Content-Length from a fixed stream. Do not buffer a 90 MB video.
-        const stream = new FixedLengthStream(file.size)
-        const transfer = video.body.pipeTo(stream.writable).catch(() => undefined)
-        const upload = new Request(request.url, {
-          method: "POST",
-          body: stream.readable,
-          duplex: "half",
-        } as RequestInit)
-        const result =
-          channel === "youtube"
-            ? await youtube(upload, env, params, file.size, plan.youtube)
-            : await meta(upload, env, plan.facebook, params, file.size)
-        if (result.remote) await transfer
-        status = result.remote ? "Submitted · " + result.remote : result.status
-      } catch {
-        status = "Check account"
+    const candidates = list.filter((v) => !v.reason && Boolean(v.fingerprint))
+    if (!candidates.length) return note("No unused eligible MP4")
+    const seenIds = new Set<string>()
+    const seenFingerprints = new Set<string>()
+    let slotsUsed = 0
+    for (const file of candidates) {
+      if (slotsUsed >= quantity) break
+      // Second in-memory guard in addition to D1 UNIQUE(file_id) and UNIQUE(fingerprint).
+      if (seenIds.has(file.id) || seenFingerprints.has(file.fingerprint)) continue
+      const stillActive = await db
+        .prepare("SELECT id FROM drive_schedule WHERE generation=?")
+        .bind(row.generation)
+        .first()
+      if (!stillActive) break
+      const slotDay = slotsUsed === 0 ? day : day + " #" + String(slotsUsed + 1).padStart(2, "0")
+      const existingSlot = await db
+        .prepare("SELECT day FROM drive_history WHERE day=?")
+        .bind(slotDay)
+        .first()
+      if (existingSlot) {
+        slotsUsed += 1
+        continue
       }
-      await db
-        .prepare("UPDATE drive_history SET " + channel + "=? WHERE day=?")
-        .bind(status, day)
-        .run()
+      const title =
+        file.name
+          .replace(/\.mp4$/i, "")
+          .replace(/[<>_]+/g, " ")
+          .trim()
+          .slice(0, 100) || "Daily video"
+      // Atomic reservation: UNIQUE day slot, UNIQUE Drive file_id, and UNIQUE MD5 fingerprint.
+      // Never replay or remove an ambiguous submission — prevents duplicate uploads permanently.
+      const claimed = await db
+        .prepare(
+          "INSERT OR IGNORE INTO drive_history(day,file_id,fingerprint,title,youtube,facebook) SELECT ?,?,?,?,'Unconfirmed','Unconfirmed' WHERE EXISTS (SELECT 1 FROM drive_schedule WHERE generation=?) RETURNING day",
+        )
+        .bind(slotDay, file.id, file.fingerprint, title, row.generation)
+        .first()
+      seenIds.add(file.id)
+      seenFingerprints.add(file.fingerprint)
+      if (!claimed) continue
+      slotsUsed += 1
+      for (const channel of ["youtube", "facebook"] as const) {
+        let status = "Check account"
+        try {
+          const video = await download(token, plan.folder, file.id, file.fingerprint)
+          const active = await db
+            .prepare("SELECT id FROM drive_schedule WHERE generation=?")
+            .bind(row.generation)
+            .first()
+          if (!active) {
+            await video.body?.cancel()
+            break
+          }
+          const params = new URLSearchParams({
+            title,
+            caption: plan.caption.replaceAll("{title}", () => title).slice(0, 2000),
+            kids: plan.audience === "kids" ? "1" : "0",
+            synthetic: plan.synthetic ? "1" : "0",
+            account: plan[channel].id,
+          })
+          if (!video.body) throw new Error("Empty video")
+          // Workers infers Content-Length from a fixed stream. Do not buffer a 90 MB video.
+          const stream = new FixedLengthStream(file.size)
+          const transfer = video.body.pipeTo(stream.writable).catch(() => undefined)
+          const upload = new Request(request.url, {
+            method: "POST",
+            body: stream.readable,
+            duplex: "half",
+          } as RequestInit)
+          const result =
+            channel === "youtube"
+              ? await youtube(upload, env, params, file.size, plan.youtube)
+              : await meta(upload, env, plan.facebook, params, file.size)
+          if (result.remote) await transfer
+          status = result.remote ? "Submitted · " + result.remote : result.status
+        } catch {
+          status = "Check account"
+        }
+        await db
+          .prepare("UPDATE drive_history SET " + channel + "=? WHERE day=?")
+          .bind(status, slotDay)
+          .run()
+      }
     }
     return done()
   } catch {

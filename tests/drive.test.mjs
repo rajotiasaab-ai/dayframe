@@ -253,3 +253,167 @@ test("Private Drive, browser approval, cloud timer, duplicate prevention and pau
   await page.setViewportSize({ width: 390, height: 844 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 })
+
+test("Bulk daily quantity validates limits and permanently prevents duplicate uploads", async (t) => {
+  const sql = new DatabaseSync(":memory:")
+  sql.exec(readFileSync("workers/drive/schema.sql", "utf8"))
+  const db = {
+    prepare(query) {
+      const stmt = sql.prepare(query)
+      let values = []
+      return {
+        bind(...args) {
+          values = args
+          return this
+        },
+        first: () => stmt.get(...values),
+        run: () => stmt.run(...values),
+        all: () => ({ results: stmt.all(...values) }),
+      }
+    },
+  }
+  const env = {
+    DRIVE_DB: db,
+    DAYFRAME_PASSWORD: "test",
+    DAYFRAME_KEY: "x".repeat(35),
+    GOOGLE_CLIENT_ID: "test",
+    GOOGLE_CLIENT_SECRET: "test",
+    SITE: origin,
+  }
+  const yt = await seal(env, { name: "Test channel", id: "channel", refresh: "yt-private" })
+  const meta = await seal(env, {
+    pages: [{ name: "Test page", id: "page", token: "fb-private" }],
+    selected: "page",
+  })
+  const driveCookieVal = await seal(env, {
+    driveRefresh: "drive-private",
+    folder: { id: folder, name: "Videos" },
+  })
+  const makeVideo = (id, day, md5) => ({
+    id,
+    name: id + ".mp4",
+    createdTime: "2026-10-" + String(day).padStart(2, "0") + "T00:00:00Z",
+    md5Checksum: md5,
+    parents: [folder],
+    mimeType: "video/mp4",
+    size: "4",
+    capabilities: { canDownload: true },
+    videoMediaMetadata: { width: 720, height: 1280, durationMillis: "8000" },
+  })
+  const files = [
+    makeVideo("Video_item_01", 1, "MD5_A"),
+    makeVideo("Video_item_01_dup", 2, "MD5_A"),
+    makeVideo("Video_item_02", 3, "MD5_B"),
+    makeVideo("Video_item_03", 4, "MD5_C"),
+    makeVideo("Video_item_invalid", 5, "MD5_BAD"),
+  ]
+  files[4].videoMediaMetadata.width = 1280
+  const titles = []
+  let tick
+  const original = globalThis.fetch
+  globalThis.FixedLengthStream = class extends TransformStream {
+    constructor() {
+      super()
+    }
+  }
+  t.after(() => {
+    globalThis.fetch = original
+    delete globalThis.FixedLengthStream
+    sql.close()
+  })
+  globalThis.fetch = async (input, opts = {}) => {
+    const url = new URL(input)
+    if (url.pathname === "/api/drive-clock") {
+      tick = new Request(input, opts)
+      return driveTick(tick, env)
+    }
+    if (url.hostname === "oauth2.googleapis.com")
+      return Response.json({ access_token: "test-token" })
+    if (url.pathname === "/drive/v3/files")
+      return Response.json({ files })
+    if (url.pathname.endsWith("/" + folder))
+      return Response.json({
+        id: folder,
+        name: "Videos",
+        mimeType: "application/vnd.google-apps.folder",
+        capabilities: { canListChildren: true },
+      })
+    if (url.pathname.startsWith("/drive/v3/files/")) {
+      const f = files.find((v) => url.pathname.endsWith("/" + v.id))
+      if (!f) return new Response(null, { status: 404 })
+      if (url.searchParams.get("alt"))
+        return new Response("mp4!", { headers: { "Content-Length": "4" } })
+      return Response.json(f)
+    }
+    if (url.pathname === "/upload/youtube/v3/videos") {
+      titles.push(JSON.parse(opts.body).snippet.title)
+      return new Response(null, { headers: { location: "https://upload.googleapis.com/content" } })
+    }
+    if (url.pathname.endsWith("/video_reels"))
+      return Response.json({ video_id: "reel", upload_url: "https://rupload.facebook.com/content" })
+    if (url.pathname === "/content") {
+      await new Response(opts.body).text()
+      return Response.json({ id: "uploaded" })
+    }
+    throw Error("Unexpected request: " + url.pathname)
+  }
+  const post = (body) =>
+    onRequest({
+      env,
+      request: new Request(origin + "/api/drive", {
+        method: "POST",
+        headers: {
+          origin,
+          cookie:
+            "dayframe_drive=" +
+            driveCookieVal +
+            "; dayframe_yt=" +
+            yt +
+            "; dayframe_meta=" +
+            meta,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }),
+    })
+  const baseEnable = {
+    action: "enable",
+    time: "09:00",
+    audience: "general",
+    synthetic: true,
+    caption: "{title}",
+    folder,
+    youtube: "channel",
+    facebook: "page",
+    confirm: true,
+  }
+  for (const badQty of [0, 26, 1.5, "five"]) {
+    assert.equal((await post({ ...baseEnable, quantity: badQty })).status, 400)
+  }
+  assert.equal((await post({ ...baseEnable, quantity: 3 })).status, 200)
+  const realNow = Date.now
+  try {
+    const due = sql.prepare("SELECT due FROM drive_schedule").get().due
+    Date.now = () => due + 2000
+    await Promise.all([clock.scheduled({}, env), clock.scheduled({}, env)])
+    assert.deepEqual(titles, ["Video item 01", "Video item 02", "Video item 03"])
+    assert.equal(sql.prepare("SELECT count(*) AS n FROM drive_history").get().n, 3)
+
+    // Next day with no new files: zero duplicates uploaded.
+    Date.now = () => due + 86402000
+    await clock.scheduled({}, env)
+    assert.deepEqual(titles, ["Video item 01", "Video item 02", "Video item 03"])
+
+    // Pause, re-enable with quantity 5, add renamed duplicate MD5 + 1 brand-new unique file.
+    assert.equal((await post({ action: "pause" })).status, 200)
+    assert.equal((await post({ ...baseEnable, quantity: 5 })).status, 200)
+    files.push(makeVideo("Video_item_02_renamed_copy", 6, "MD5_B"))
+    files.push(makeVideo("Video_item_04_fresh", 7, "MD5_D"))
+    const nextDue = sql.prepare("SELECT due FROM drive_schedule").get().due
+    Date.now = () => nextDue + 2000
+    await clock.scheduled({}, env)
+    assert.deepEqual(titles, ["Video item 01", "Video item 02", "Video item 03", "Video item 04 fresh"])
+  } finally {
+    Date.now = realNow
+  }
+})

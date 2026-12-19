@@ -60,7 +60,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
         session = { ...session, folder }
         setCookie = cookie(driveCookie, await seal(env, session), SIXTY_DAYS)
       } else {
-        const { time, caption, synthetic, audience } = body
+        const { time, caption, synthetic, audience, quantity: rawQuantity } = body
+        const quantity = rawQuantity === undefined ? 1 : Number(rawQuantity)
         if (
           !session.folder ||
           session.folder.id !== body.folder ||
@@ -72,6 +73,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
           body.confirm !== true
         )
           throw new DriveError("Confirm the folder, audience and time.")
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 25)
+          throw new DriveError("Choose a daily video quantity between 1 and 25.")
         const due = nextTime(time)
         const youtube = await readYouTube(request, env)
         const page = selectedPage(await readMeta(request, env))
@@ -80,6 +83,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
         const folder = await verifyFolder(token, session.folder.id)
         const plan: Schedule = {
           time,
+          quantity,
           caption,
           synthetic,
           audience: audience === "kids" ? "kids" : "general",
@@ -108,6 +112,10 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     if (plan && latest)
       state.active = {
         time: plan.time,
+        quantity:
+          typeof plan.quantity === "number" && Number.isInteger(plan.quantity) && plan.quantity >= 1
+            ? Math.min(plan.quantity, 25)
+            : 1,
         caption: plan.caption,
         audience: plan.audience,
         synthetic: plan.synthetic,
@@ -158,7 +166,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     }
     state.history = (
       await db
-        .prepare("SELECT day,title,youtube,facebook FROM drive_history ORDER BY day DESC LIMIT 14")
+        .prepare("SELECT day,title,youtube,facebook FROM drive_history ORDER BY day DESC LIMIT 50")
         .all<DriveStatus["history"][number]>()
     ).results
     const res = jsonResponse(state)

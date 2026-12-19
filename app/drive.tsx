@@ -21,10 +21,16 @@ export function DriveInbox({
   const [error, warn] = useState("")
   const [busy, setBusy] = useState(false)
   const [time, setTime] = useState("09:00")
+  const [quantity, setQuantity] = useState(1)
   const [audience, select] = useState("")
   const [synthetic, disclose] = useState(true)
   const [caption, write] = useState("{title}")
   const active = state?.active
+  const availableCount = state ? state.videos.filter((v) => !v.reason).length : 0
+  const usedCount = state ? state.videos.filter((v) => v.reason === "Already selected").length : 0
+  const duplicateCount = state ? state.videos.filter((v) => v.reason === "Duplicate").length : 0
+  const skippedCount = state ? state.videos.length - availableCount - usedCount - duplicateCount : 0
+  const validQuantity = Number.isInteger(quantity) && quantity >= 1 && quantity <= 25
   const next = state?.videos.find((v) => !v.reason)
   const { YouTube: yt, Facebook: fb } = data.accounts
   async function load(action?: string, settings = {}) {
@@ -48,6 +54,7 @@ export function DriveInbox({
       if (action) show("")
       if (result.active) {
         setTime(result.active.time)
+        setQuantity(result.active.quantity ?? 1)
         select(result.active.audience)
         disclose(result.active.synthetic)
         write(result.active.caption)
@@ -79,10 +86,13 @@ export function DriveInbox({
     return embedded ? notice : <main className="flow drive inbox">{notice}</main>
   }
   function enable() {
-    if (!state?.folder || !yt || !fb || !audience || !time) return
+    if (!state?.folder || !yt || !fb || !audience || !time || !validQuantity) return
+    const qtyLabel = quantity === 1 ? "1 unique eligible video" : "up to " + quantity + " unique eligible videos"
     if (
       !confirm(
-        "Publish one eligible video from “" +
+        "Publish " +
+          qtyLabel +
+          " from “" +
           state.folder.name +
           "” publicly every day at " +
           time +
@@ -90,12 +100,13 @@ export function DriveInbox({
           yt.name +
           ") and Facebook (" +
           fb.name +
-          ")? Existing and future MP4s are included. SocialFlow will store encrypted connections and run even when this tab is closed.",
+          ")? Duplicate file IDs and matching video content are permanently blocked. Existing and future MP4s are included. SocialFlow will store encrypted connections and run even when this tab is closed.",
       )
     )
       return
     void load("enable", {
       time,
+      quantity,
       audience,
       synthetic,
       caption,
@@ -113,9 +124,9 @@ export function DriveInbox({
           <Cloud size={26} />
         </span>
         <div>
-          <h2>One video a day, straight from Drive</h2>
+          <h2>Automated video uploads, straight from Drive</h2>
           <p>
-            SocialFlow picks the oldest eligible MP4 by creation date and tracks Drive file IDs to prevent duplicate uploads. The schedule runs on Cloudflare even when your computer is off.
+            Choose how many unique MP4s to upload per day. SocialFlow picks the oldest eligible files and permanently locks every Drive file ID and content fingerprint (MD5) so no video is ever uploaded twice.
           </p>
         </div>
       </section>
@@ -184,8 +195,16 @@ export function DriveInbox({
           {state?.folder && (
             <>
               <h3>
-                {state.videos.length} MP4s · {state.videos.filter((v) => !v.reason).length} available
+                {state.videos.length} MP4s · {availableCount} available
               </h3>
+              <div className="drive-counts" aria-label="Folder video counts">
+                <span className="count-chip ready">{availableCount} ready</span>
+                <span className="count-chip used">{usedCount} uploaded</span>
+                <span className="count-chip dup">
+                  {duplicateCount} {duplicateCount === 1 ? "duplicate" : "duplicates"} blocked
+                </span>
+                {skippedCount > 0 && <span className="count-chip skip">{skippedCount} skipped</span>}
+              </div>
               {!next && (
                 <p>
                   No eligible videos yet. Save a new video to this folder and refresh. Empty days are
@@ -262,10 +281,32 @@ export function DriveInbox({
             </button>
           )}
           <fieldset className="stack" disabled={!!active || busy}>
-            <label>
-              Every day (IST)
-              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-            </label>
+            <div className="row dates">
+              <label>
+                Every day (IST)
+                <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+              </label>
+              <label>
+                Videos per day
+                <input
+                  type="number"
+                  min={1}
+                  max={25}
+                  step={1}
+                  required
+                  value={Number.isNaN(quantity) ? "" : quantity}
+                  onChange={(e) => {
+                    const n = e.target.value === "" ? NaN : Number(e.target.value)
+                    setQuantity(n)
+                  }}
+                />
+              </label>
+            </div>
+            <p className="hint">
+              {validQuantity
+                ? `Uploads up to ${quantity} unique eligible ${quantity === 1 ? "video" : "videos"} per daily run (1–25). Every uploaded file ID and MD5 fingerprint is permanently locked so duplicates can never be re-uploaded.`
+                : "Enter a whole number from 1 to 25 videos per day."}
+            </p>
             <label>
               YouTube audience
               <select value={audience} onChange={(e) => select(e.target.value)}>
@@ -290,12 +331,15 @@ export function DriveInbox({
           {active ? (
             <>
               <p>
+                Daily quantity · <strong>{active.quantity ?? 1}</strong>{" "}
+                {(active.quantity ?? 1) === 1 ? "video" : "videos"} per day
+              </p>
+              <p>
                 Next check · {new Date(active.due).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}{" "}
                 IST
               </p>
               <p>
-                Pausing clears the saved schedule and its credentials. An upload already in progress may
-                finish.
+                Pausing stops future runs but keeps all uploaded file IDs and fingerprints in history so duplicates stay blocked. An upload already in progress may finish.
               </p>
               <button className="btn danger" disabled={busy} onClick={() => void load("pause")}>
                 Pause daily posting
@@ -304,13 +348,12 @@ export function DriveInbox({
           ) : (
             <>
               <p>
-                Connect both accounts, load the folder and choose an audience. Enabling the schedule
-                makes posts public without further approval.
+                Connect both accounts, load the folder, set the daily video quantity and choose an audience. Enabling the schedule makes posts public without further approval.
               </p>
               <button
                 className="btn primary"
                 disabled={
-                  busy || !yt || !fb || !state?.folder || !audience || !time || !!state.error || !!error
+                  busy || !yt || !fb || !state?.folder || !audience || !time || !validQuantity || !!state.error || !!error
                 }
                 onClick={enable}
               >
@@ -322,9 +365,16 @@ export function DriveInbox({
         </section>
       </div>
       <section className="panel block stack">
-        <div>
-          <span className="section-kicker">Results & History</span>
-          <h2>Drive posting history</h2>
+        <div className="row">
+          <div>
+            <span className="section-kicker">Results & History</span>
+            <h2>Drive posting history</h2>
+          </div>
+          {!!state?.history.length && (
+            <span className="tag Finished">
+              {state.history.length} recorded · duplicates locked
+            </span>
+          )}
         </div>
         {!state?.history.length ? (
           <p>
